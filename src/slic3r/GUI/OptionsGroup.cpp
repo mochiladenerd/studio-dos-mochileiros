@@ -1,4 +1,5 @@
 #include "OptionsGroup.hpp"
+#include "../Utils/Http.hpp"
 #include "Plater.hpp"
 #include "SettingsIndex.hpp"
 #include "GUI_App.hpp"
@@ -1413,7 +1414,8 @@ wxString OptionsGroup::get_url(const std::string& path_end)
         str = str.Left(pos) + anchor;
     }
     // Orca: point to sf wiki for seam parameters
-    return wxString::Format(L"https://www.orcaslicer.com/wiki/%s", from_u8(path_end));
+    // Studio dos Mochileiros: a ajuda vem do portal (em português, com vídeo); sem página nossa, o portal leva à wiki do Orca
+    return wxString::Format(L"https://mochiladenerd.com.br/studio/ajuda?p=%s", from_u8(Http::url_encode(path_end)));
 }
 
 bool OptionsGroup::launch_browser(const std::string& path_end) { return wxLaunchDefaultBrowser(OptionsGroup::get_url(path_end)); }

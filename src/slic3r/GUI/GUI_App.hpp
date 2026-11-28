@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <mutex>
 #include "libslic3r/Config.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Technologies.hpp"
@@ -610,6 +611,17 @@ public:
     void            check_update(bool show_tips, int by_user);
     void            check_new_version(bool show_tips = false, int by_user = 0);
     void            check_new_version_sf(bool show_tips = false, int by_user = 0);
+
+    // Studio dos Mochileiros: o Ajuste do Nerd ativo. Os valores vêm do portal na hora e ficam só na memória
+    // (nunca no perfil, no projeto nem no bloco de configuração do G-code).
+    struct StudioAjuste { int id = 0; std::string nome; std::map<std::string, std::string> valores; };
+    void            studio_ajustes_listar();
+    void            studio_ajuste_ativar(int id);
+    void            studio_ajuste_desligar();
+    void            studio_aplicar_ajuste(DynamicPrintConfig& cfg) const;
+    void            studio_ajuste_estado();
+    StudioAjuste    m_studio_ajuste;
+    mutable std::mutex m_studio_mutex;
     // Offers to migrate user filament presets made against an older release that lost printers their parent
     // listed then. At startup it asks on every start that finds such presets, unless the user chose not to be
     // reminded; while the user presets sync with the cloud, it waits until they have been pulled. by_user also

@@ -11439,11 +11439,17 @@ unsigned int Plater::priv::update_background_process(bool force_validation, bool
         if (f_volume_maps.empty()) {
             f_volume_maps = preset_bundle->get_default_nozzle_volume_types_for_filaments(f_maps);
         }
-        invalidated = background_process.apply(this->model, preset_bundle->full_config(false, f_maps, f_volume_maps));
+        DynamicPrintConfig studio_cfg = preset_bundle->full_config(false, f_maps, f_volume_maps);
+        wxGetApp().studio_aplicar_ajuste(studio_cfg);   // Studio dos Mochileiros: o Ajuste do Nerd ativo, por cima
+        invalidated = background_process.apply(this->model, studio_cfg);
         background_process.fff_print()->set_extruder_filament_info(get_extruder_filament_info());
     }
     else
-        invalidated = background_process.apply(this->model, preset_bundle->full_config(false));
+    {
+        DynamicPrintConfig studio_cfg = preset_bundle->full_config(false);
+        wxGetApp().studio_aplicar_ajuste(studio_cfg);   // Studio dos Mochileiros: o Ajuste do Nerd ativo, por cima
+        invalidated = background_process.apply(this->model, studio_cfg);
+    }
 
     if ((invalidated == Print::APPLY_STATUS_CHANGED) || (invalidated == Print::APPLY_STATUS_INVALIDATED))
         // BBS: add only gcode mode

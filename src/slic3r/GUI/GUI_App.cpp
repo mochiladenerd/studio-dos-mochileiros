@@ -24,6 +24,7 @@
 #include "slic3r/GUI/TaskManager.hpp"
 #include "format.hpp"
 #include "libslic3r_version.h"
+#include "libslic3r/GCode.hpp"
 #include "BuildCommit.hpp"
 #include "Downloader.hpp"
 #include <boost/algorithm/string/split.hpp>
@@ -5633,6 +5634,19 @@ std::string GUI_App::handle_web_request(std::string cmd)
             else if (command_str.compare("homepage_openproject") == 0) {
                 this->request_open_project({});
             }
+            else if (command_str.compare("studio_ajustes_listar") == 0) {
+                this->studio_ajustes_listar();
+            }
+            else if (command_str.compare("studio_ajuste_ativar") == 0) {
+                boost::optional<int> id = root.get_optional<int>("id");
+                if (id.has_value()) this->studio_ajuste_ativar(id.value());
+            }
+            else if (command_str.compare("studio_ajuste_desligar") == 0) {
+                this->studio_ajuste_desligar();
+            }
+            else if (command_str.compare("studio_ajuste_estado") == 0) {
+                this->studio_ajuste_estado();
+            }
             else if (command_str.compare("homepage_open_cloud") == 0) {
                 this->open_orca_cloud();
             }
@@ -6602,6 +6616,149 @@ void maybe_attach_updater_signature(Http& http, const std::string& canonical_que
 
 } // namespace
 
+// ---- Studio dos Mochileiros: Ajustes do Nerd (28/11/2026) --------------------------------------------------------
+// A página inicial lista os ajustes liberados (do portal, com o passe do login) e ativa um. Os valores vêm do portal
+// na hora e ficam só na memória: entram por cima do perfil quando o Studio fatia (Plater) e saem do bloco de
+// configuração do G-code (studio_set_hidden_config_keys). Fechar o Studio desliga o ajuste.
+
+static std::shared_ptr<ICloudServiceAgent> studio_nuvem()
+{
+    NetworkAgent* agent = wxGetApp().getAgent();
+    return agent ? agent->get_cloud_agent() : nullptr;
+}
+
+static void studio_para_a_pagina_inicial(const std::string& js)
+{
+    wxGetApp().CallAfter([js]() {
+        if (WebViewPanel* home = WebViewPanel::if_built())
+            home->RunScript(wxString::FromUTF8("window.postMessage(" + js + ")"));
+    });
+}
+
+void GUI_App::studio_ajustes_listar()
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        studio_para_a_pagina_inicial(R"({"command":"studio_ajustes","entrou":false})");
+        return;
+    }
+    int ativo = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_studio_mutex);
+        ativo = m_studio_ajuste.id;
+    }
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/ajustes")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(20)
+        .on_complete([ativo](std::string body, unsigned) {
+            json j;
+            j["command"] = "studio_ajustes";
+            j["entrou"]  = true;
+            j["ativo"]   = ativo;
+            try { j["data"] = json::parse(body).value("data", json::array()); } catch (...) { j["data"] = json::array(); }
+            studio_para_a_pagina_inicial(j.dump());
+        })
+        .on_error([](std::string, std::string, unsigned status) {
+            json j;
+            j["command"] = "studio_ajustes";
+            j["entrou"]  = status != 401;
+            j["erro"]    = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
+            studio_para_a_pagina_inicial(j.dump());
+        })
+        .perform();
+}
+
+void GUI_App::studio_ajuste_estado()
+{
+    json j;
+    j["command"] = "studio_ajuste_estado";
+    std::lock_guard<std::mutex> lock(m_studio_mutex);
+    j["id"]   = m_studio_ajuste.id;
+    j["nome"] = m_studio_ajuste.nome;
+    studio_para_a_pagina_inicial(j.dump());
+}
+
+void GUI_App::studio_ajuste_ativar(int id)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty() || id <= 0) {
+        studio_para_a_pagina_inicial(R"({"command":"studio_ajustes","entrou":false})");
+        return;
+    }
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/ajustes/" + std::to_string(id) + "/valores")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(20)
+        .on_complete([this, id](std::string body, unsigned) {
+            StudioAjuste novo;
+            try {
+                json j  = json::parse(body);
+                novo.id   = id;
+                novo.nome = j.value("nome", std::string());
+                if (j.contains("valores") && j["valores"].is_object())
+                    for (auto it = j["valores"].begin(); it != j["valores"].end(); ++it)
+                        if (it.value().is_string())
+                            novo.valores[it.key()] = it.value().get<std::string>();
+            } catch (...) {
+                novo = StudioAjuste();
+            }
+            CallAfter([this, novo]() {
+                if (novo.id == 0 || novo.valores.empty()) {
+                    studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_estado","id":0,"erro":"Não deu para buscar esse ajuste agora."})");
+                    return;
+                }
+                std::set<std::string> chaves;
+                {
+                    std::lock_guard<std::mutex> lock(m_studio_mutex);
+                    m_studio_ajuste = novo;
+                    for (const auto& kv : novo.valores) chaves.insert(kv.first);
+                }
+                studio_set_hidden_config_keys(chaves);
+                if (notification_manager())
+                    notification_manager()->push_notification(NotificationType::CustomNotification,
+                        NotificationManager::NotificationLevel::RegularNotificationLevel,
+                        "Ajuste do Nerd ativo: " + novo.nome + ". Ele entra nas próximas fatiadas.");
+                if (plater()) plater()->update(false, true);
+                studio_ajuste_estado();
+            });
+        })
+        .on_error([](std::string, std::string, unsigned status) {
+            studio_para_a_pagina_inicial(status == 401
+                ? R"({"command":"studio_ajuste_estado","id":0,"erro":"Entre de novo com a conta dos Mochileiros."})"
+                : R"({"command":"studio_ajuste_estado","id":0,"erro":"Sem conexão com o portal agora."})");
+        })
+        .perform();
+}
+
+void GUI_App::studio_ajuste_desligar()
+{
+    {
+        std::lock_guard<std::mutex> lock(m_studio_mutex);
+        m_studio_ajuste = StudioAjuste();
+    }
+    studio_set_hidden_config_keys({});
+    if (notification_manager())
+        notification_manager()->push_notification(NotificationType::CustomNotification,
+            NotificationManager::NotificationLevel::RegularNotificationLevel, "Ajuste do Nerd desligado: vale o perfil da marca.");
+    if (plater()) plater()->update(false, true);
+    studio_ajuste_estado();
+}
+
+void GUI_App::studio_aplicar_ajuste(DynamicPrintConfig& cfg) const
+{
+    std::lock_guard<std::mutex> lock(m_studio_mutex);
+    if (m_studio_ajuste.id == 0) return;
+    ConfigSubstitutionContext ctx(ForwardCompatibilitySubstitutionRule::Disable);
+    for (const auto& kv : m_studio_ajuste.valores) {
+        const ConfigOption* opt = cfg.option(kv.first);
+        if (opt == nullptr || opt->is_vector()) continue;     // só os itens simples do processo
+        try { cfg.set_deserialize(kv.first, kv.second, ctx); } catch (...) {}
+    }
+}
+
 void GUI_App::check_new_version_sf(bool show_tips, int by_user)
 {
     AppConfig* app_config = wxGetApp().app_config;
@@ -6653,7 +6810,8 @@ void GUI_App::check_new_version_sf(bool show_tips, int by_user)
             boost::property_tree::read_json(json_stream, root);
 
             std::regex matcher("[0-9]+\\.[0-9]+(\\.[0-9]+)*(-[A-Za-z0-9]+)?(\\+[A-Za-z0-9]+)?");
-            Semver    current_version = get_version(SoftFever_VERSION, matcher);
+            // Studio dos Mochileiros: compara com a versão do Studio (o portal responde com ela)
+            Semver    current_version = get_version(STUDIO_VERSION, matcher);
             Semver    best_pre(0, 0, 0);
             Semver    best_release(0, 0, 0);
             bool      best_pre_valid = false;

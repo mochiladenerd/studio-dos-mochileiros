@@ -1,4 +1,5 @@
 #include "NotificationManager.hpp"
+#include "../Utils/Http.hpp"
 
 #include "HintNotification.hpp"
 #include "SlicingProgressNotification.hpp"
@@ -2087,6 +2088,15 @@ void NotificationManager::push_slicing_warning_notification(const std::string& t
 	}
     auto link = callback ? _u8L("Jump to") : "";
     if (obj) link += std::string(" [") + obj->name + "]";
+    if (!callback) {
+        // Studio dos Mochileiros: aviso sem peça para mostrar ganha o "Como resolver" (página do portal)
+        callback = [text, warning_msg_id](wxEvtHandler*) {
+            wxLaunchDefaultBrowser(wxString::FromUTF8("https://mochiladenerd.com.br/studio/resolver?id=" + std::to_string(warning_msg_id)
+                                                      + "&aviso=" + Http::url_encode(text)));
+            return false;
+        };
+        link = "Como resolver";
+    }
 	NotificationData data { NotificationType::SlicingWarning, level, 0,  _u8L("Warning:") + "\n" + text, link, callback };
 
 	data.sub_msg_id = warning_msg_id;

@@ -20,6 +20,7 @@
 <script type="text/javascript" src="js/home.js"></script>
 <script type="text/javascript" src="js/maker.js"></script>
 <script type="text/javascript" src="js/studio_conteudo.js"></script>
+<script type="text/javascript" src="js/ajustes.js"></script>
 </head>
 <body class="thin-scroll" onLoad="OnInit()">
 <div id="LeftBoard">
@@ -96,6 +97,10 @@
 			<div data-i18n="recent">Recent</div>
 			<div class="NavArrow icon16"></div>
 		</div>
+		<div menu="ajustes" class="BtnItem BtnMoch" onClick="AbrirAjustes()">
+			<div>Ajustes do Nerd</div>
+			<div class="NavArrow icon16"></div>
+		</div>
 		<div id="StudioAtalhos">
 		<div menu="maker" class="BtnItem BtnMoch" onClick="AbrirMaker()">
 			<div>Mochileiros Maker 3D</div>
@@ -123,6 +128,17 @@
 </div>
 
 <div id="RightBoard">
+<div id="AjustesBoard" class="thin-scroll" board="ajustes" style="display:none">
+	<div id="MakerTopo">
+		<div>
+			<div class="MakerH1">Ajustes do Nerd</div>
+			<div class="MakerSub">Configurações testadas pela Mochila de Nerd. O ajuste ativo entra por cima do perfil da impressora quando você fatia.</div>
+		</div>
+	</div>
+	<div id="AjustesEstado" class="AjustesEstado"></div>
+	<div id="AjustesAviso" class="MakerSub" style="padding:10px 0"></div>
+	<div id="AjustesGrade" class="AjustesGrade"></div>
+</div>
 <div id="MakerBoard" class="thin-scroll" board="maker" style="display:none">
 	<div id="MakerTopo">
 		<div>

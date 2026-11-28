@@ -6,6 +6,7 @@
 // Studio dos Mochileiros: pasta de dados própria, para não misturar com um OrcaSlicer instalado no mesmo computador.
 // SLIC3R_APP_KEY continua "OrcaSlicer" porque dá nome às traduções e à marca dos arquivos 3MF.
 #define STUDIO_DATA_KEY "StudioDosMochileiros"
+#define STUDIO_VERSION "@STUDIO_VERSION@"
 #define SLIC3R_VERSION "@SLIC3R_VERSION@"
 #define SoftFever_VERSION "@SoftFever_VERSION@"
 #define SLIC3R_BUILD_ID "@SLIC3R_BUILD_ID@"

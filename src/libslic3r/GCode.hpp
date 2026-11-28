@@ -59,6 +59,11 @@ namespace Slic3r {
 
 // Forward declarations.
 class GCode;
+
+// Studio dos Mochileiros: as chaves que um Ajuste do Nerd aplicou por cima do perfil. Não vão para o bloco de
+// configuração do G-code, para o valor da receita não ficar no arquivo. A tela troca a lista; o fatiamento só lê.
+void studio_set_hidden_config_keys(const std::set<std::string>& keys);
+bool studio_is_hidden_config_key(const std::string& key);
 struct WipeInwardSupport;
 
 namespace CustomGCode{ struct Item; }

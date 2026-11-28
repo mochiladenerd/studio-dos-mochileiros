@@ -81,6 +81,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <set>
+#include <mutex>
 #include <optional>
 #include <stdlib.h>
 #include <string>
@@ -152,6 +153,21 @@ using namespace std::literals::string_view_literals;
 namespace fs = boost::filesystem;
 
 namespace Slic3r {
+
+static std::mutex                g_studio_hidden_mutex;
+static std::set<std::string>     g_studio_hidden_keys;
+
+void studio_set_hidden_config_keys(const std::set<std::string>& keys)
+{
+    std::lock_guard<std::mutex> lock(g_studio_hidden_mutex);
+    g_studio_hidden_keys = keys;
+}
+
+bool studio_is_hidden_config_key(const std::string& key)
+{
+    std::lock_guard<std::mutex> lock(g_studio_hidden_mutex);
+    return g_studio_hidden_keys.count(key) > 0;
+}
 
 namespace {
 
@@ -8386,7 +8402,7 @@ void GCode::append_full_config(const Print &print, std::string &str)
         "printhost_port"sv
     });
     auto is_banned = [](const std::string &key) {
-        return banned_keys.find(key) != banned_keys.end();
+        return banned_keys.find(key) != banned_keys.end() || studio_is_hidden_config_key(key);
     };
     std::ostringstream ss;
     for (const std::string& key : cfg.keys()) {
