@@ -1,3 +1,14 @@
+# Studio dos Mochileiros
+
+O fatiador da **Mochila de Nerd** ([mochiladenerd.com.br](https://mochiladenerd.com.br)), feito a partir do
+[OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), que por sua vez vem do Bambu Studio, do PrusaSlicer e do Slic3r.
+O código segue a licença **AGPL-3.0** (veja `LICENSE.txt`); o mérito do motor de fatiamento é de quem o criou.
+
+O que muda em relação ao OrcaSlicer: nome, marca e cores dos Mochileiros, entrada com a conta dos Mochileiros,
+a vitrine do Mochileiros Maker 3D na página inicial e os Ajustes do Nerd.
+
+---
+
 <div align="center">
 
 <picture>
