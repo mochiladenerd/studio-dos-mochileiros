@@ -437,8 +437,9 @@ void AppConfig::set_defaults()
 //#endif
 
 #ifdef SUPPORT_DARK_MODE
+    // Studio dos Mochileiros: abre no escuro, como as telas dos Mochileiros (dá para trocar em Preferências).
     if (get("dark_color_mode").empty())
-        set("dark_color_mode", "0");
+        set("dark_color_mode", "1");
 #endif
 
 //#ifdef SUPPORT_SYS_MENU
