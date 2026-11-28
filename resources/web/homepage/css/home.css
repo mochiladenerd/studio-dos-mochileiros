@@ -1147,3 +1147,11 @@ body.cloud-mode #LeftBoard
 	cursor: pointer!important;
 	pointer-events: auto!important;
 }
+
+/* Studio dos Mochileiros: o brasão no alto da coluna e os atalhos do portal */
+#MochileirosArea{display:flex;align-items:center;gap:10px;padding:14px 14px 10px}
+#MochileirosArea img{width:46px;height:46px}
+#MochileirosArea .MochTitulo{font-size:12px;opacity:.75;line-height:1.1}
+#MochileirosArea .MochNome{font-size:18px;font-weight:700;color:#F07A10;line-height:1.15}
+.BtnMoch{color:#F07A10;font-weight:600}
+.MenuMoch .MenuIcon img{width:48px;height:48px;object-fit:contain}

@@ -21,10 +21,14 @@
 </head>
 <body class="thin-scroll" onLoad="OnInit()">
 <div id="LeftBoard">
+	<div id="MochileirosArea">
+		<img src="img/mochileiros.png" alt="">
+		<div><div class="MochTitulo">Studio dos</div><div class="MochNome">Mochileiros</div></div>
+	</div>
 	<div id="LoginArea">
 
 		<!-- Orca Cloud account -->
-		<div id="OrcaAccount" class="AccountRow" tabindex="0" role="button" aria-haspopup="true" aria-expanded="false"
+		<div id="OrcaAccount" style="display:none" class="AccountRow" tabindex="0" role="button" aria-haspopup="true" aria-expanded="false"
 			 onClick="OnAccountRowClick('orca')">
 			<span class="AccountAvatar">
 				<img id="UserAvatarIcon" class="AccountAvatarImg" alt="" onerror="OnAvatarLoadError(this)" />
@@ -90,12 +94,24 @@
 			<div data-i18n="recent">Recent</div>
 			<div class="NavArrow icon16"></div>
 		</div>
-		<div menu="orca_cloud" class="BtnItem" onClick="GotoCloud()">
-			<div>OrcaCloud</div>
-			<div class="NavArrow icon16"></div>
+		<div class="BtnItem BtnMoch" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">
+			<div>Mochileiros Maker 3D</div>
+			<div class="ShortcutIcon icon16"></div>
+		</div>
+		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/mochileiros/impressoras/farm')">
+			<div>Minhas impressoras</div>
+			<div class="ShortcutIcon icon16"></div>
+		</div>
+		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/calculadora')">
+			<div>Calculadora de preço</div>
+			<div class="ShortcutIcon icon16"></div>
+		</div>
+		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/impressao-3d')">
+			<div>Pedir uma impressão</div>
+			<div class="ShortcutIcon icon16"></div>
 		</div>
 		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://orcaslicer.com/wiki')">
-			<div>Wiki</div>
+			<div>Ajuda (wiki do Orca)</div>
 			<div class="ShortcutIcon icon16"></div>
 		</div>
 	</div>
@@ -117,6 +133,13 @@
 			<div>
 				<div class="TextS1" data-i18n="new_project">New Project</div>
 				<div class="MenuDesc" data-i18n="create_new_project">Create new project</div>
+			</div>
+		</div>
+		<div class="MenuItem MenuMoch" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">
+			<div class="MenuIcon"><img src="img/mochileiros.png"></div>
+			<div>
+				<div class="TextS1">Mochileiros Maker 3D</div>
+				<div class="MenuDesc">Os arquivos dos Mochileiros para baixar e imprimir</div>
 			</div>
 		</div>
 		<div class="MenuItem" onClick="OnClickOpenProject()">
