@@ -86,11 +86,12 @@ using json = nlohmann::json;
 namespace Slic3r {
 
 namespace {
-constexpr const char* ORCA_DEFAULT_API_URL   = "https://api.orcaslicer.com";
-constexpr const char* ORCA_DEFAULT_AUTH_URL  = "https://auth.orcaslicer.com";
-constexpr const char* ORCA_DEFAULT_CLOUD_URL = "https://cloud.orcaslicer.com";
+// Studio dos Mochileiros: a "nuvem" é o portal Mochila de Nerd (login com a conta dos Mochileiros, PKCE).
+constexpr const char* ORCA_DEFAULT_API_URL   = "https://mochiladenerd.com.br/studio";
+constexpr const char* ORCA_DEFAULT_AUTH_URL  = "https://mochiladenerd.com.br/studio";
+constexpr const char* ORCA_DEFAULT_CLOUD_URL = "https://mochiladenerd.com.br/studio/nuvem";
 // Orca: This is a public key with no secret, used to identify the client application to the backend.
-constexpr const char* ORCA_DEFAULT_PUB_KEY = "sb_publishable_lvVe_whOi80SU9BPSxM1kA_tbt9AbR_";
+constexpr const char* ORCA_DEFAULT_PUB_KEY = "studio-dos-mochileiros";
 
 constexpr const char* ORCA_HEALTH_PATH = "/api/v1/health";
 constexpr const char* ORCA_SYNC_PULL_PATH = "/api/v1/sync/pull";
@@ -121,7 +122,7 @@ constexpr const char* CONFIG_ORCA_AUTH_URL  = "orca_auth_url";
 constexpr const char* CONFIG_ORCA_CLOUD_URL = "orca_cloud_url";
 constexpr const char* CONFIG_ORCA_PUB_KEY   = "orca_pub_key";
 
-constexpr const char* SECRET_STORE_SERVICE = "OrcaSlicer/Auth";
+constexpr const char* SECRET_STORE_SERVICE = "StudioDosMochileiros/Auth";
 constexpr const char* SECRET_STORE_USER    = "orca_refresh_token";
 constexpr std::chrono::seconds TOKEN_REFRESH_SKEW{900}; // 15 minutes
 
