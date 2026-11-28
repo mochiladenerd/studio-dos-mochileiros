@@ -583,11 +583,11 @@ std::vector<int> HotEndTable::FilterHotEnds(const NozzleOption& option)
 void HotEndTable::MarkRelatedItems(const NozzleOption& option)
 {
     const static StateColor bg_green(
-        std::pair<wxColour, int>(wxColour("#E5F0EE"), StateColor::Normal)
+        std::pair<wxColour, int>(wxColour("#FDF0E8"), StateColor::Normal)
     );
 
     const static StateColor bd_green(
-        std::pair<wxColour, int>(wxColour("#009688"), StateColor::Normal)
+        std::pair<wxColour, int>(wxColour("#EA7317"), StateColor::Normal)
     );
     auto filtered_nozzles = FilterHotEnds(option);
     for (auto nozzle_id : filtered_nozzles) {
@@ -598,7 +598,7 @@ void HotEndTable::MarkRelatedItems(const NozzleOption& option)
         item->SetBackgroundColor(bg_green);
         item->SetBorderColor(bd_green);
         for (auto child : item->GetChildren()) {
-            child->SetBackgroundColour("#E5F0EE");
+            child->SetBackgroundColour("#FDF0E8");
         }
     }
     wxGetApp().UpdateDarkUIWin(this);
