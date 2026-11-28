@@ -47,7 +47,7 @@ void ProgressBar::create(wxWindow *parent, wxWindowID id, const wxPoint &pos,  w
 
      auto m_progress_bk = new StaticBox(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
      m_progress_bk->SetBackgroundColour(wxColour(238, 130, 238));
-     StateColor btn_bg_green(std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed), std::pair<wxColour, int>(wxColour(38, 166, 154), StateColor::Hovered),
+     StateColor btn_bg_green(std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed), std::pair<wxColour, int>(wxColour(240, 138, 60), StateColor::Hovered),
                              std::pair<wxColour, int>(wxColour(234, 115, 23), StateColor::Normal));
 
      wxBoxSizer *m_sizer_progress= new wxBoxSizer(wxHORIZONTAL);

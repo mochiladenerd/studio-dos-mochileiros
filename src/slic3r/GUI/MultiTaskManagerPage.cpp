@@ -74,7 +74,7 @@ MultiTaskItem::MultiTaskItem(wxWindow* parent, MachineObject* obj, int type)
 
     auto m_btn_bg_enable = StateColor(
         std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed),
-        std::pair<wxColour, int>(wxColour(38, 166, 154), StateColor::Hovered),
+        std::pair<wxColour, int>(wxColour(240, 138, 60), StateColor::Hovered),
         std::pair<wxColour, int>(wxColour(234, 115, 23), StateColor::Normal)
     );
 
