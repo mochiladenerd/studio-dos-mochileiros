@@ -58,7 +58,9 @@ using namespace nlohmann;
 
 namespace Slic3r {
 
-static const std::string VERSION_CHECK_URL = "https://check-version.orcaslicer.com/latest";
+// Studio dos Mochileiros: a versão nova vem do portal (o do Orca mandaria a pessoa baixar o OrcaSlicer).
+// Enquanto o portal não responde nesse endereço, a checagem só não acha nada.
+static const std::string VERSION_CHECK_URL = "https://mochiladenerd.com.br/studio/versao";
 static const std::string PROFILE_UPDATE_URL = "https://check-version.orcaslicer.com/profile";
 
 constexpr const char* CONFIG_ORCA_UPDATER_URL = "orca_updater_url";
