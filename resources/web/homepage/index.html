@@ -19,6 +19,7 @@
 	
 <script type="text/javascript" src="js/home.js"></script>
 <script type="text/javascript" src="js/maker.js"></script>
+<script type="text/javascript" src="js/studio_conteudo.js"></script>
 </head>
 <body class="thin-scroll" onLoad="OnInit()">
 <div id="LeftBoard">
@@ -95,6 +96,7 @@
 			<div data-i18n="recent">Recent</div>
 			<div class="NavArrow icon16"></div>
 		</div>
+		<div id="StudioAtalhos">
 		<div menu="maker" class="BtnItem BtnMoch" onClick="AbrirMaker()">
 			<div>Mochileiros Maker 3D</div>
 			<div class="NavArrow icon16"></div>
@@ -111,6 +113,8 @@
 			<div>Pedir uma impressão</div>
 			<div class="ShortcutIcon icon16"></div>
 		</div>
+		</div>
+		<div id="StudioAjuda"></div>
 		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://orcaslicer.com/wiki')">
 			<div>Ajuda (wiki do Orca)</div>
 			<div class="ShortcutIcon icon16"></div>
@@ -133,7 +137,9 @@
 	<div id="MakerGrade"></div>
 </div>
 <div id="ContentBoard" class="thin-scroll" board="recent">
-    <div style="height: 14px;"></div>	
+    <div id="StudioAviso"></div>
+    <div style="height: 14px;"></div>
+    <div id="StudioDestaques"><div id="StudioBoasVindas"></div><div id="StudioDica"></div></div>	
 	<div id="MenuArea">
 <!--		<div class="MenuItem" onClick="OnClickModelDepot()">
 			<div class="MenuIcon"><img src="img/i6.png"></div>

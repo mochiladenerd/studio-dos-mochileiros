@@ -1183,3 +1183,16 @@ body.cloud-mode #LeftBoard
 .MakerBtn2{background:transparent;border:1px solid #F07A10;color:#F07A10}
 .MakerBtn2:hover{background:rgba(240,122,16,.12)}
 .MakerVazio{opacity:.7;padding:20px 0}
+
+/* Studio dos Mochileiros: o que a Parametrização do Studio manda mostrar */
+.StudioAvisoFaixa{margin:12px 40px 0;padding:10px 16px;border-radius:10px;color:#fff;font-weight:600;font-size:14px}
+#StudioDestaques{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:0 40px 14px}
+#StudioDestaques:empty{display:none}
+.StudioCartao{border:1px solid rgba(127,127,127,.25);border-radius:12px;padding:14px 16px;background:rgba(127,127,127,.06);display:flex;flex-direction:column;gap:6px}
+.StudioCartaoTitulo{font-weight:700;font-size:15px}
+.StudioCartaoTexto{font-size:13px;opacity:.85;line-height:1.45}
+.StudioRotulo{font-size:11px;font-weight:700;color:#F07A10;text-transform:uppercase;letter-spacing:.06em}
+.StudioDicaImg{width:100%;max-height:140px;object-fit:cover;border-radius:8px}
+.StudioPe{display:flex;gap:16px;margin-top:4px}
+.StudioBtnVideo{align-self:flex-start;padding:0 16px}
+.StudioBtnAjuda{color:#F07A10}
