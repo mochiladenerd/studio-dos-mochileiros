@@ -18,6 +18,7 @@
 <script type="text/javascript" src="../include/i18n.js"></script>		
 	
 <script type="text/javascript" src="js/home.js"></script>
+<script type="text/javascript" src="js/maker.js"></script>
 </head>
 <body class="thin-scroll" onLoad="OnInit()">
 <div id="LeftBoard">
@@ -94,9 +95,9 @@
 			<div data-i18n="recent">Recent</div>
 			<div class="NavArrow icon16"></div>
 		</div>
-		<div class="BtnItem BtnMoch" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">
+		<div menu="maker" class="BtnItem BtnMoch" onClick="AbrirMaker()">
 			<div>Mochileiros Maker 3D</div>
-			<div class="ShortcutIcon icon16"></div>
+			<div class="NavArrow icon16"></div>
 		</div>
 		<div class="BtnItem" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/mochileiros/impressoras/farm')">
 			<div>Minhas impressoras</div>
@@ -118,6 +119,19 @@
 </div>
 
 <div id="RightBoard">
+<div id="MakerBoard" class="thin-scroll" board="maker" style="display:none">
+	<div id="MakerTopo">
+		<div>
+			<div class="MakerH1">Mochileiros Maker 3D</div>
+			<div class="MakerSub"><span id="MakerConta"></span> da Mochila de Nerd prontos para imprimir</div>
+		</div>
+		<input id="MakerBusca" type="search" placeholder="Buscar arquivo" oninput="BuscarMaker(this.value)">
+		<a class="MakerLink" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">Ver tudo no portal</a>
+	</div>
+	<div id="MakerCats"></div>
+	<div id="MakerAviso"></div>
+	<div id="MakerGrade"></div>
+</div>
 <div id="ContentBoard" class="thin-scroll" board="recent">
     <div style="height: 14px;"></div>	
 	<div id="MenuArea">
@@ -135,7 +149,7 @@
 				<div class="MenuDesc" data-i18n="create_new_project">Create new project</div>
 			</div>
 		</div>
-		<div class="MenuItem MenuMoch" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">
+		<div class="MenuItem MenuMoch" onClick="AbrirMaker()">
 			<div class="MenuIcon"><img src="img/mochileiros.png"></div>
 			<div>
 				<div class="TextS1">Mochileiros Maker 3D</div>
