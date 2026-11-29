@@ -169,6 +169,20 @@ bool studio_is_hidden_config_key(const std::string& key)
     return g_studio_hidden_keys.count(key) > 0;
 }
 
+static std::string g_studio_ajuste_ativo;
+
+void studio_set_ajuste_ativo(const std::string& nome)
+{
+    std::lock_guard<std::mutex> lock(g_studio_hidden_mutex);
+    g_studio_ajuste_ativo = nome;
+}
+
+std::string studio_ajuste_ativo()
+{
+    std::lock_guard<std::mutex> lock(g_studio_hidden_mutex);
+    return g_studio_ajuste_ativo;
+}
+
 namespace {
 
 // Follow XY commands in a generated G-code block. This deliberately handles
@@ -4330,6 +4344,9 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
 
     file.write_format("; HEADER_BLOCK_END\n\n");
     }
+    // Studio dos Mochileiros: com que Ajuste do Nerd a peça foi fatiada (só o nome; os valores ficam no portal)
+    if (const std::string ajuste = studio_ajuste_ativo(); !ajuste.empty())
+        file.write_format("; Studio dos Mochileiros - Ajuste do Nerd: %s\n\n", ajuste.c_str());
 
       // BBS: write global config at the beginning of gcode file because printer
       // need these config information

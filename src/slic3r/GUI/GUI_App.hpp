@@ -614,12 +614,18 @@ public:
 
     // Studio dos Mochileiros: o Ajuste do Nerd ativo. Os valores vêm do portal na hora e ficam só na memória
     // (nunca no perfil, no projeto nem no bloco de configuração do G-code).
-    struct StudioAjuste { int id = 0; std::string nome; std::map<std::string, std::string> valores; };
+    // A equipe da Mochila de Nerd (Conta Mestre) recebe os valores no perfil, de verdade, para testar e mandar de volta.
+    struct StudioAjuste { int id = 0; std::string nome; int versao = 0; bool equipe = false; std::map<std::string, std::string> valores; };
     void            studio_ajustes_listar();
     void            studio_ajuste_ativar(int id);
     void            studio_ajuste_desligar();
     void            studio_aplicar_ajuste(DynamicPrintConfig& cfg) const;
     void            studio_ajuste_estado();
+    void            studio_ajuste_enviar();
+    // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
+    std::vector<std::pair<std::string, wxString>> studio_campos_do_ajuste() const;
+    // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = chaves do anterior.
+    void            studio_ajuste_sinalizar(const StudioAjuste& antes);
     StudioAjuste    m_studio_ajuste;
     mutable std::mutex m_studio_mutex;
     // Offers to migrate user filament presets made against an older release that lost printers their parent

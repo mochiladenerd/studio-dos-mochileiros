@@ -5644,6 +5644,9 @@ std::string GUI_App::handle_web_request(std::string cmd)
             else if (command_str.compare("studio_ajuste_desligar") == 0) {
                 this->studio_ajuste_desligar();
             }
+            else if (command_str.compare("studio_ajuste_enviar") == 0) {
+                this->studio_ajuste_enviar();
+            }
             else if (command_str.compare("studio_ajuste_estado") == 0) {
                 this->studio_ajuste_estado();
             }
@@ -6675,9 +6678,85 @@ void GUI_App::studio_ajuste_estado()
     json j;
     j["command"] = "studio_ajuste_estado";
     std::lock_guard<std::mutex> lock(m_studio_mutex);
-    j["id"]   = m_studio_ajuste.id;
-    j["nome"] = m_studio_ajuste.nome;
+    j["id"]     = m_studio_ajuste.id;
+    j["nome"]   = m_studio_ajuste.nome;
+    j["versao"] = m_studio_ajuste.versao;
+    j["equipe"] = m_studio_ajuste.equipe;
     studio_para_a_pagina_inicial(j.dump());
+}
+
+std::vector<std::pair<std::string, wxString>> GUI_App::studio_campos_do_ajuste() const
+{
+    std::vector<std::pair<std::string, wxString>> campos;
+    std::lock_guard<std::mutex> lock(m_studio_mutex);
+    if (m_studio_ajuste.id == 0 || m_studio_ajuste.equipe)
+        return campos;
+    const wxString motivo = wxString::FromUTF8("Este valor vem do Ajuste do Nerd \"" + m_studio_ajuste.nome +
+                                               "\" quando você fatia. Para mexer nele, desligue o ajuste na página inicial "
+                                               "(Ajustes do Nerd) ou no aviso da placa.");
+    for (const auto& kv : m_studio_ajuste.valores)
+        campos.emplace_back(kv.first, motivo);
+    return campos;
+}
+
+// Os valores do ajuste no perfil de processo em edição (só para a equipe): entram como alteração não salva, para
+// aparecerem nos campos. `voltar` devolve, nessas mesmas chaves, o valor do perfil salvo.
+static void studio_valores_no_perfil(const GUI_App::StudioAjuste& a, bool voltar)
+{
+    Tab* tab = wxGetApp().get_tab(Preset::TYPE_PRINT);
+    if (!tab || !wxGetApp().preset_bundle) return;
+    PresetCollection& col = wxGetApp().preset_bundle->prints;
+    DynamicPrintConfig cfg = col.get_edited_preset().config;
+    const DynamicPrintConfig& salvo = col.get_selected_preset().config;
+    ConfigSubstitutionContext ctx(ForwardCompatibilitySubstitutionRule::Disable);
+    for (const auto& kv : a.valores) {
+        if (!cfg.has(kv.first)) continue;
+        try {
+            if (voltar) {
+                if (const ConfigOption* o = salvo.option(kv.first)) cfg.set_key_value(kv.first, o->clone());
+            } else {
+                cfg.set_deserialize(kv.first, kv.second, ctx);
+            }
+        } catch (...) {}
+    }
+    tab->load_config(cfg);
+}
+
+void GUI_App::studio_ajuste_sinalizar(const StudioAjuste& antes)
+{
+    StudioAjuste agora;
+    {
+        std::lock_guard<std::mutex> lock(m_studio_mutex);
+        agora = m_studio_ajuste;
+    }
+    std::set<std::string> chaves;
+    for (const auto& kv : agora.valores) chaves.insert(kv.first);
+    studio_set_hidden_config_keys(agora.id ? chaves : std::set<std::string>());
+    studio_set_ajuste_ativo(agora.id ? agora.nome + (agora.versao ? " (v" + std::to_string(agora.versao) + ")" : "") : "");
+
+    // Aviso fixo na placa enquanto o ajuste estiver ligado, com o Desligar ao lado.
+    if (NotificationManager* nm = notification_manager()) {
+        if (agora.id) {
+            std::string texto = "Ajuste do Nerd ativo: " + agora.nome + ".";
+            texto += agora.equipe ? " Os valores estão nos campos do processo (equipe)." : " Ele entra em toda fatiada.";
+            nm->set_studio_ajuste_notification(texto, "Desligar", [](wxEvtHandler*) {
+                wxGetApp().CallAfter([]() { wxGetApp().studio_ajuste_desligar(); });
+                return true;
+            });
+        } else {
+            nm->set_studio_ajuste_notification("", "", nullptr);
+        }
+    }
+
+    // Campos: a equipe recebe os valores no perfil; para os outros, o que o ajuste troca fica travado com o motivo.
+    if (antes.id && antes.equipe) studio_valores_no_perfil(antes, true);
+    if (agora.id && agora.equipe) studio_valores_no_perfil(agora, false);
+    if (Tab* tab = get_tab(Preset::TYPE_PRINT)) {
+        for (const auto& kv : antes.valores) tab->toggle_option(kv.first, true);
+        tab->toggle_options();
+    }
+    if (plater()) plater()->update(false, true);
+    studio_ajuste_estado();
 }
 
 void GUI_App::studio_ajuste_ativar(int id)
@@ -6696,8 +6775,10 @@ void GUI_App::studio_ajuste_ativar(int id)
             StudioAjuste novo;
             try {
                 json j  = json::parse(body);
-                novo.id   = id;
-                novo.nome = j.value("nome", std::string());
+                novo.id     = id;
+                novo.nome   = j.value("nome", std::string());
+                novo.versao = j.value("versao", 0);
+                novo.equipe = j.value("equipe", false);
                 if (j.contains("valores") && j["valores"].is_object())
                     for (auto it = j["valores"].begin(); it != j["valores"].end(); ++it)
                         if (it.value().is_string())
@@ -6710,19 +6791,13 @@ void GUI_App::studio_ajuste_ativar(int id)
                     studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_estado","id":0,"erro":"Não deu para buscar esse ajuste agora."})");
                     return;
                 }
-                std::set<std::string> chaves;
+                StudioAjuste antes;
                 {
                     std::lock_guard<std::mutex> lock(m_studio_mutex);
+                    antes           = m_studio_ajuste;
                     m_studio_ajuste = novo;
-                    for (const auto& kv : novo.valores) chaves.insert(kv.first);
                 }
-                studio_set_hidden_config_keys(chaves);
-                if (notification_manager())
-                    notification_manager()->push_notification(NotificationType::CustomNotification,
-                        NotificationManager::NotificationLevel::RegularNotificationLevel,
-                        "Ajuste do Nerd ativo: " + novo.nome + ". Ele entra nas próximas fatiadas.");
-                if (plater()) plater()->update(false, true);
-                studio_ajuste_estado();
+                studio_ajuste_sinalizar(antes);
             });
         })
         .on_error([](std::string, std::string, unsigned status) {
@@ -6735,16 +6810,84 @@ void GUI_App::studio_ajuste_ativar(int id)
 
 void GUI_App::studio_ajuste_desligar()
 {
+    StudioAjuste antes;
     {
         std::lock_guard<std::mutex> lock(m_studio_mutex);
+        antes           = m_studio_ajuste;
         m_studio_ajuste = StudioAjuste();
     }
-    studio_set_hidden_config_keys({});
+    if (antes.id == 0) {
+        studio_ajuste_estado();
+        return;
+    }
+    studio_ajuste_sinalizar(antes);
     if (notification_manager())
         notification_manager()->push_notification(NotificationType::CustomNotification,
             NotificationManager::NotificationLevel::RegularNotificationLevel, "Ajuste do Nerd desligado: vale o perfil da marca.");
-    if (plater()) plater()->update(false, true);
-    studio_ajuste_estado();
+}
+
+// Só a equipe: manda ao portal os valores que estão agora nos campos do processo, nas chaves do ajuste ativo. O portal
+// grava como uma versão nova do ajuste (em rascunho até alguém liberar lá).
+void GUI_App::studio_ajuste_enviar()
+{
+    StudioAjuste a;
+    {
+        std::lock_guard<std::mutex> lock(m_studio_mutex);
+        a = m_studio_ajuste;
+    }
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty() || a.id == 0 || !a.equipe || !preset_bundle) {
+        studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_enviado","ok":false,"erro":"Ative um ajuste com a conta da equipe primeiro."})");
+        return;
+    }
+    const DynamicPrintConfig& cfg = preset_bundle->prints.get_edited_preset().config;
+    json valores = json::object();
+    for (const auto& kv : a.valores)
+        if (const ConfigOption* o = cfg.option(kv.first))
+            valores[kv.first] = o->serialize();
+    json corpo;
+    corpo["valores"] = valores;
+    Http::post(nuvem->get_cloud_service_host() + "/api/v1/ajustes/" + std::to_string(a.id) + "/valores")
+        .header("Authorization", "Bearer " + token)
+        .header("Content-Type", "application/json")
+        .set_post_body(corpo.dump())
+        .timeout_connect(5)
+        .timeout_max(20)
+        .on_complete([this, valores](std::string body, unsigned) {
+            int versao = 0;
+            try { versao = json::parse(body).value("versao", 0); } catch (...) {}
+            CallAfter([this, versao, valores]() {
+                std::string nome;
+                {
+                    std::lock_guard<std::mutex> lock(m_studio_mutex);
+                    if (versao) {
+                        m_studio_ajuste.versao = versao;
+                        for (auto it = valores.begin(); it != valores.end(); ++it)
+                            m_studio_ajuste.valores[it.key()] = it.value().get<std::string>();
+                    }
+                    nome = m_studio_ajuste.nome + " (v" + std::to_string(m_studio_ajuste.versao) + ")";
+                }
+                if (versao) studio_set_ajuste_ativo(nome);
+                json j;
+                j["command"] = "studio_ajuste_enviado";
+                j["ok"]      = versao > 0;
+                j["versao"]  = versao;
+                if (!versao) j["erro"] = "O portal não aceitou os valores.";
+                studio_para_a_pagina_inicial(j.dump());
+                studio_ajuste_estado();
+            });
+        })
+        .on_error([](std::string body, std::string, unsigned status) {
+            std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
+            try { msg = json::parse(body).value("message", msg); } catch (...) {}
+            json j;
+            j["command"] = "studio_ajuste_enviado";
+            j["ok"]      = false;
+            j["erro"]    = msg;
+            studio_para_a_pagina_inicial(j.dump());
+        })
+        .perform();
 }
 
 void GUI_App::studio_aplicar_ajuste(DynamicPrintConfig& cfg) const

@@ -1921,6 +1921,16 @@ void NotificationManager::push_notification(NotificationType type,
     push_notification_data({ type, level, duration, text, hypertext, callback }, timestamp);
 }
 
+void NotificationManager::set_studio_ajuste_notification(const std::string& text, const std::string& hypertext,
+                                                         std::function<bool(wxEvtHandler*)> callback)
+{
+    close_notification_of_type(NotificationType::StudioAjusteDoNerd);
+    if (text.empty())
+        return;
+    // duração 0: fica na placa até o ajuste ser desligado (ou a pessoa fechar o aviso)
+    push_notification_data({ NotificationType::StudioAjusteDoNerd, NotificationLevel::ImportantNotificationLevel, 0, text, hypertext, callback }, 0);
+}
+
 void NotificationManager::push_delayed_notification(const NotificationType type, std::function<bool(void)> condition_callback, int64_t initial_delay, int64_t delay_interval)
 {
 	auto it = std::find_if(std::begin(basic_notifications), std::end(basic_notifications),

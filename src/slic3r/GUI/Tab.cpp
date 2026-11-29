@@ -3685,6 +3685,12 @@ void TabPrint::toggle_options()
         }
         cb->SetValue(n);
     }
+
+    // Studio dos Mochileiros: o que o Ajuste do Nerd ativo troca fica travado e diz o motivo ao passar o mouse, porque
+    // o valor da tela não vale na fatiada. A equipe da Mochila de Nerd vê os valores de verdade e mexe neles.
+    if (m_type == Preset::TYPE_PRINT)
+        for (const auto& campo : wxGetApp().studio_campos_do_ajuste())
+            toggle_option(campo.first, false, -1, campo.second);
 }
 
 void TabPrint::update()

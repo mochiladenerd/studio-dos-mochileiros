@@ -197,6 +197,8 @@ enum class NotificationType
     // Active preset references a capability the installed+loaded plugin does not provide (outdated
     // plugin). Informational; cannot be auto-resolved; persistent, blocks slicing.
     OrcaPluginCapabilityUnavailableError,
+    // Studio dos Mochileiros: o Ajuste do Nerd ativo, fixo na placa enquanto estiver ligado.
+    StudioAjusteDoNerd,
     NotificationTypeCount
 
 };
@@ -242,6 +244,8 @@ public:
 	// ErrorNotificationLevel are never faded out.
     void push_notification(NotificationType type, NotificationLevel level, const std::string& text, const std::string& hypertext = "",
                            std::function<bool(wxEvtHandler*)> callback = std::function<bool(wxEvtHandler*)>(), int timestamp = 0);
+    // Studio dos Mochileiros: aviso do Ajuste do Nerd ativo, sem sumir sozinho (troca o anterior). Texto vazio = tira.
+    void set_studio_ajuste_notification(const std::string& text, const std::string& hypertext, std::function<bool(wxEvtHandler*)> callback);
 	// Pushes basic_notification with delay. See push_delayed_notification_data.
 	void push_delayed_notification(const NotificationType type, std::function<bool(void)> condition_callback, int64_t initial_delay, int64_t delay_interval);
 	// Removes all notifications of type from m_waiting_notifications
