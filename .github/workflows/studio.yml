@@ -1,5 +1,5 @@
 # Studio dos Mochileiros: a montagem dos instaladores (Windows x64, Mac Intel e Apple M num só, Linux x64).
-# Roda quando sai uma versão (tag v*) ou à mão. A montagem completa do Orca (build_all.yml) ficou só à mão.
+# Roda quando sai uma versão (tag v*) ou à mão; à mão dá para pedir só o Windows (rodadas de teste do Hugo). A montagem completa do Orca (build_all.yml) ficou só à mão.
 name: Studio dos Mochileiros
 
 on:
@@ -7,6 +7,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      so_windows:
+        description: 'Só o Windows (rodadas de teste)'
+        type: boolean
+        default: false
 
 concurrency:
   group: studio-${{ github.ref }}
@@ -14,6 +19,7 @@ concurrency:
 
 jobs:
   build_linux:
+    if: ${{ !inputs.so_windows }}
     uses: ./.github/workflows/build_check_cache.yml
     with:
       os: ubuntu-24.04
@@ -32,6 +38,7 @@ jobs:
       compiler: clang
     secrets: inherit
   build_macos_arch:
+    if: ${{ !inputs.so_windows }}
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +53,7 @@ jobs:
   build_macos_universal:
     name: Build macOS Universal
     needs: build_macos_arch
-    if: ${{ !cancelled() && needs.build_macos_arch.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.so_windows && needs.build_macos_arch.result == 'success' }}
     uses: ./.github/workflows/build_orca.yml
     with:
       os: macos-15
