@@ -2835,6 +2835,9 @@ int OrcaCloudServiceAgent::get_user_print_info(unsigned int* http_code, std::str
             device["dev_name"] = printer.value("name", "");
             if (printer.contains("model") && printer["model"].is_string())
                 device["dev_model_name"] = printer["model"].get<std::string>();
+            // Studio dos Mochileiros: o nome completo da impressora na Farm (o "name" é o apelido)
+            if (printer.contains("codigo") && printer["codigo"].is_string())
+                device["dev_studio_codigo"] = printer["codigo"].get<std::string>();
 
             bool online = false;
             if (printer.contains("status_snapshot") && printer["status_snapshot"].is_object()) {

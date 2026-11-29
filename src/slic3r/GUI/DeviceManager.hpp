@@ -276,6 +276,7 @@ public:
     std::string get_printer_thumbnail_img_str() const;
 
     std::string dev_product_name;       // set by iot service, get /user/print
+    std::string studio_codigo;          // Studio dos Mochileiros: nome completo na Farm, 2ª linha da lista
 
     std::string bind_user_name;
     std::string bind_user_id;

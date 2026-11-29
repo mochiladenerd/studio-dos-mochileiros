@@ -1055,6 +1055,8 @@ namespace Slic3r
                     }
                     if (!elem["task_status"].is_null())
                         obj->iot_print_status = elem["task_status"].get<std::string>();
+                    if (elem.contains("dev_studio_codigo") && elem["dev_studio_codigo"].is_string())
+                        obj->studio_codigo = elem["dev_studio_codigo"].get<std::string>();
                     if (elem.contains("dev_product_name") && !elem["dev_product_name"].is_null())
                         obj->dev_product_name = elem["dev_product_name"].get<std::string>();
                     if (elem.contains("dev_access_code") && !elem["dev_access_code"].is_null())

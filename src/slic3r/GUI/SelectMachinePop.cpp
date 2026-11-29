@@ -198,8 +198,11 @@ void MachineObjectPanel::doRender(wxDC &dc)
     dc.SetBackgroundMode(wxTRANSPARENT);
     dc.SetTextForeground(StateColor::darkModeColorFor(SELECT_MACHINE_GREY900));
     wxString dev_name = "";
+    wxString studio_codigo;  // Studio dos Mochileiros: 2ª linha com o nome completo da impressora na Farm
     if (m_info) {
         dev_name = from_u8(m_info->get_dev_name());
+        if (!m_info->studio_codigo.empty() && m_info->studio_codigo != m_info->get_dev_name())
+            studio_codigo = from_u8(m_info->studio_codigo);
 
          if (m_state == PrinterState::IN_LAN) {
              dev_name += _L("(LAN)");
@@ -227,7 +230,26 @@ void MachineObjectPanel::doRender(wxDC &dc)
         }
     }
 
-    dc.DrawText(finally_name, wxPoint(left, (size.y - sizet.y) / 2));
+    if (studio_codigo.empty()) {
+        dc.DrawText(finally_name, wxPoint(left, (size.y - sizet.y) / 2));
+    } else {
+        dc.SetFont(Label::Body_11);
+        const auto sizec = dc.GetTextExtent(studio_codigo);
+        wxString codigo = studio_codigo;
+        if (sizec.x > (text_end - left)) {
+            const auto limite = text_end - left - dc.GetTextExtent("...").x - 15;
+            for (size_t i = 0; i < studio_codigo.length(); i++)
+                if (dc.GetTextExtent(studio_codigo.substr(0, i)).x >= limite) { codigo = studio_codigo.substr(0, i) + "..."; break; }
+        }
+        const int topo = (size.y - sizet.y - sizec.y - FromDIP(2)) / 2;
+        dc.SetFont(Label::Body_13);
+        dc.DrawText(finally_name, wxPoint(left, topo));
+        dc.SetFont(Label::Body_11);
+        dc.SetTextForeground(StateColor::darkModeColorFor(SELECT_MACHINE_GREY600));
+        dc.DrawText(codigo, wxPoint(left, topo + sizet.y + FromDIP(2)));
+        dc.SetFont(Label::Body_13);
+        dc.SetTextForeground(StateColor::darkModeColorFor(SELECT_MACHINE_GREY900));
+    }
 
 
     if (m_hover || m_is_macos_special_version) {
