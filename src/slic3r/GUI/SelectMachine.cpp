@@ -4897,6 +4897,10 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
             show_status(PrintDialogStatus::PrintStatusInPrinting);
         else
             show_status(PrintDialogStatus::PrintStatusReadyToGo);
+        // Hugo, 29/11/2026: "falta algo de referência" - diz por que o filamento fica com "!" e quem escolhe a bandeja.
+        m_pre_print_checker.add(PrintDialogStatus::PrintStatusOptionalPrinterModel,
+            wxString::FromUTF8("Impressora da Farm: o envio vai pelo portal dos Mochileiros, que confere se ela está livre e "
+                               "com a mesa limpa e escolhe a bandeja da AMS pela cor do filamento."), "", "");
         return;
     }
 
