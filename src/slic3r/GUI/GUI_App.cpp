@@ -6680,6 +6680,42 @@ void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::str
         .perform();
 }
 
+void GUI_App::studio_estado_da_farm(const std::string& serie)
+{
+    // Sem o plugin de rede da Bambu o "push_status" da impressora nunca chega e a aba fica em "Conectando...".
+    // O portal lê o estado pela ponte da Farm e devolve no mesmo formato; parse_json faz o resto (temperaturas,
+    // progresso, AMS). Só enquanto a aba está aberta, porque é ela que chama.
+    const auto agora = std::chrono::steady_clock::now();
+    if (serie.empty() || m_studio_estado_pedindo || agora - m_studio_estado_ultimo < std::chrono::seconds(3))
+        return;
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty())
+        return;
+    m_studio_estado_pedindo = true;
+    m_studio_estado_ultimo  = agora;
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/printers/" + serie + "/estado")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(20)
+        .on_complete([this, serie](std::string body, unsigned) {
+            CallAfter([this, serie, body]() {
+                m_studio_estado_pedindo = false;
+                if (is_closing() || !m_device_manager)
+                    return;
+                MachineObject* obj = m_device_manager->get_selected_machine();
+                if (!obj || obj->get_dev_id() != serie || body.find("\"print\"") == std::string::npos)
+                    return;
+                obj->parse_json("cloud", body);
+                sidebar().load_ams_list(obj);
+            });
+        })
+        .on_error([this](std::string, std::string, unsigned) {
+            CallAfter([this]() { m_studio_estado_pedindo = false; });
+        })
+        .perform();
+}
+
 void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
                                        std::function<void(bool, std::string, std::string)> fim)
 {

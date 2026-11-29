@@ -631,6 +631,11 @@ public:
     // Sobe o 3MF fatiado ao portal e devolve o endereço da tela "Mandar para a Farm" com ele (várias impressoras).
     void            studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
                                              std::function<void(bool, std::string, std::string)> fim);
+    // A aba Dispositivo das impressoras da Farm: pede ao portal o estado da impressora (o mesmo JSON "push_status"
+    // que ela mandaria pelo MQTT) e entrega à máquina selecionada. Chamada a cada segundo pela aba; pede de 3 em 3 s.
+    void            studio_estado_da_farm(const std::string& serie);
+    bool            m_studio_estado_pedindo { false };
+    std::chrono::steady_clock::time_point m_studio_estado_ultimo {};
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
     std::vector<std::pair<std::string, wxString>> studio_campos_do_ajuste() const;
     // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = chaves do anterior.

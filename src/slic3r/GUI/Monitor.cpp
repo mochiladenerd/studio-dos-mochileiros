@@ -385,6 +385,10 @@ void MonitorPanel::update_all()
     if (!dev) return;
     obj = dev->get_selected_machine();
 
+    // Studio dos Mochileiros: impressora da Farm recebe o estado pelo portal (sem o plugin da Bambu).
+    if (obj && !obj->studio_codigo.empty())
+        wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+
     if (!obj) {
         show_status((int)MONITOR_NO_PRINTER);
         m_hms_panel->clear_hms_tag();
