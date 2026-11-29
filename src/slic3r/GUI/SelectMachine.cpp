@@ -2772,6 +2772,13 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
             obj_ = farm;
     if (!obj_) return;
 
+    // Studio dos Mochileiros: impressora da Farm. As conferências daqui (AMS, bico, avisos de timelapse) leem a conexão
+    // direta com a impressora, que o Studio não tem; o portal confere se ela está livre e escolhe a bandeja pela cor.
+    if (!obj_->studio_codigo.empty()) {
+        on_send_print();
+        return;
+    }
+
     std::vector<ConfirmBeforeSendInfo> confirm_text;
 
     // check more than one using in same external spool
@@ -4865,17 +4872,18 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
     }
 
     /*mode check*/
-    if (get_status() == PrintDialogStatus::PrintStatusRefreshingMachineList || get_status() == PrintDialogStatus::PrintStatusSending) return;
+    if (get_status() == PrintDialogStatus::PrintStatusSending) return;
+    // Studio dos Mochileiros: as da Farm não esperam a lista do Orca terminar de atualizar
+    if (obj_->studio_codigo.empty() && get_status() == PrintDialogStatus::PrintStatusRefreshingMachineList) return;
 
-    /*no valid gcode file*/
-    if (m_print_type == PrintFromType::FROM_NORMAL) {
-        PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
-        if (plate && !plate->is_valid_gcode_file()) {
+    /*no valid gcode file (Studio: antes da conferência da Farm)*/
+    if (m_print_type == PrintFromType::FROM_NORMAL && !obj_->studio_codigo.empty()) {
+        PartPlate* plate_farm = m_plater->get_partplate_list().get_curr_plate();
+        if (plate_farm && !plate_farm->is_valid_gcode_file()) {
             show_status(PrintDialogStatus::PrintStatusBlankPlate);
             return;
         }
     }
-
     // Studio dos Mochileiros: impressora da Farm (veio da lista da nossa nuvem). O Studio não fala direto com ela: o
     // envio vai pelo portal, que confere se está livre. Aqui só conta se está ligada e se não está imprimindo.
     if (m_button_varias && m_button_varias->IsShown() != !obj_->studio_codigo.empty()) {
@@ -4890,6 +4898,16 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         else
             show_status(PrintDialogStatus::PrintStatusReadyToGo);
         return;
+    }
+
+
+    /*no valid gcode file*/
+    if (m_print_type == PrintFromType::FROM_NORMAL) {
+        PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
+        if (plate && !plate->is_valid_gcode_file()) {
+            show_status(PrintDialogStatus::PrintStatusBlankPlate);
+            return;
+        }
     }
 
     /** error check **/

@@ -13914,7 +13914,10 @@ void Plater::priv::on_tab_selection_changing(wxBookCtrlEvent& e)
     if (use_native_device_tab && new_name == TAB_ID_MONITOR) {
         // BBL network module is only required for BBL-vendor printers.
         // Non-BBL Python plugins (e.g. moonraker) drive the Device tab without it.
-        if (!use_printer_agents && wxGetApp().preset_bundle->is_bbl_vendor() && !Slic3r::NetworkAgent::is_network_module_loaded()) {
+        // Studio dos Mochileiros: só com a conta dos Mochileiros, as impressoras vêm da nossa nuvem (a Farm) e o plugin
+        // da Bambu não é preciso para ver a lista.
+        if (!use_printer_agents && wxGetApp().preset_bundle->is_bbl_vendor() && !Slic3r::NetworkAgent::is_network_module_loaded()
+            && wxGetApp().get_printer_cloud_provider() != ORCA_CLOUD_PROVIDER) {
             e.Veto();
             BOOST_LOG_TRIVIAL(info) << boost::format("skipped tab switch from %1% to %2%, lack of network plugins") % old_sel % new_sel;
             if (q) {

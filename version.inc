@@ -18,7 +18,7 @@ set(SLIC3R_VERSION "02.08.01.55")
 
 # Studio dos Mochileiros: a versão do Studio (regra ANO.MM.VV, sem o zero: 1.11.7). O montar troca este número.
 if (NOT DEFINED STUDIO_VERSION)
-set(STUDIO_VERSION "1.11.10")
+set(STUDIO_VERSION "1.11.11")
 endif()
 
 if (NOT DEFINED ORCA_UPDATER_SIG_KEY)
