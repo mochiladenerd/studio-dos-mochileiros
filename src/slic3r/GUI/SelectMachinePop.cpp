@@ -703,16 +703,16 @@ void SelectMachinePopup::update_user_devices()
     // Studio dos Mochileiros: pela ordem do grupo de impressora e, dentro dele, pelo nome
     std::sort(user_machine_list.begin(), user_machine_list.end(), [&](auto& a, auto&b) {
             if (a.second && b.second) {
-                if (a.second->studio_grupo_seq != b.second->studio_grupo_seq)
-                    return a.second->studio_grupo_seq < b.second->studio_grupo_seq;
                 return a.second->get_dev_name().compare(b.second->get_dev_name()) < 0;
             }
             return false;
         });
+    // Hugo, 29/11/2026: "melhor listar normal mesmo, precisa agrupar não, coloque apenas em ordem alfabética"
+    const bool studio_com_grupos_ligado = false;
     bool studio_com_grupos = false;
     std::map<std::string, int> studio_quantos;
     for (auto& it : user_machine_list)
-        if (it.second && !it.second->studio_grupo.empty()) studio_com_grupos = true;
+        if (studio_com_grupos_ligado && it.second && !it.second->studio_grupo.empty()) studio_com_grupos = true;
     for (auto& it : user_machine_list)
         if (it.second) studio_quantos[it.second->studio_grupo]++;
     // A lista é remontada na ordem: título do grupo e as impressoras dele (os painéis continuam os mesmos).

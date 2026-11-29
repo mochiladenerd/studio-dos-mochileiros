@@ -6680,6 +6680,38 @@ void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::str
         .perform();
 }
 
+void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
+                                       std::function<void(bool, std::string, std::string)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        fim(false, "Entre com a conta dos Mochileiros para mandar para a Farm.", "");
+        return;
+    }
+    Http::post(nuvem->get_cloud_service_host() + "/api/v1/farm/arquivos")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(10)
+        .timeout_max(180)
+        .form_add("placa", std::to_string(placa))
+        .form_add("nome", nome)
+        .form_add_file("arquivo", boost::filesystem::path(caminho_3mf), (nome.empty() ? "placa" : nome) + ".3mf")
+        .on_complete([this, fim](std::string body, unsigned) {
+            std::string url;
+            try { url = json::parse(body).value("url", std::string()); } catch (...) {}
+            CallAfter([fim, url]() {
+                if (url.empty()) fim(false, "O portal não devolveu o endereço da Farm.", "");
+                else fim(true, "", url);
+            });
+        })
+        .on_error([this, fim](std::string body, std::string, unsigned status) {
+            std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
+            try { msg = json::parse(body).value("message", msg); } catch (...) {}
+            CallAfter([fim, msg]() { fim(false, msg, ""); });
+        })
+        .perform();
+}
+
 static void studio_para_a_pagina_inicial(const std::string& js)
 {
     wxGetApp().CallAfter([js]() {

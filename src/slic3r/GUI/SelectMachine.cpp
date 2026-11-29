@@ -768,8 +768,15 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
     m_button_ensure->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
     m_button_ensure->Bind(wxEVT_BUTTON, &SelectMachineDialog::on_ok_btn, this);
 
+    // Studio dos Mochileiros: o mesmo arquivo para várias impressoras da Farm (abre a tela do portal com ele)
+    m_button_varias = new Button(m_panel_prepare, wxString::FromUTF8("Mandar para várias"));
+    m_button_varias->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+    m_button_varias->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { studio_mandar_para_varias(); });
+    m_button_varias->Hide();
+
     m_sizer_pcont->Add(0, 0, 1, wxEXPAND, 0);
     m_sizer_pcont->Add(m_button_ensure, 0,wxALIGN_CENTER, 0);
+    m_sizer_pcont->Add(m_button_varias, 0, wxALIGN_CENTER | wxTOP, FromDIP(6));
 
     m_sizer_prepare->Add(0, 0, 1, wxTOP, FromDIP(12));
     m_sizer_prepare->Add(m_sizer_pcont, 0, wxALIGN_CENTER, 0);
@@ -2759,6 +2766,10 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
     DeviceManager* dev = Slic3r::GUI::wxGetApp().getDeviceManager();
     if (!dev) return;
     MachineObject* obj_ = dev->get_selected_machine();
+    // Studio dos Mochileiros: impressora da Farm não conecta direto e pode não ficar como "selecionada"
+    if (!obj_ || obj_->get_dev_id() != m_printer_last_select)
+        if (MachineObject* farm = dev->get_my_machine(m_printer_last_select); farm && !farm->studio_codigo.empty())
+            obj_ = farm;
     if (!obj_) return;
 
     std::vector<ConfirmBeforeSendInfo> confirm_text;
@@ -3584,6 +3595,38 @@ void SelectMachineDialog::navigate_to_timelapse_page()
     this->EndModal(wxID_CANCEL);
 }
 
+// Studio dos Mochileiros: fatia a placa como no Enviar, sobe o arquivo uma vez ao portal e abre a tela "Mandar para a
+// Farm" com ele escolhido, para marcar as impressoras.
+void SelectMachineDialog::studio_mandar_para_varias()
+{
+    if (m_print_type != PrintFromType::FROM_NORMAL) return;
+    m_button_varias->Disable();
+    bool cancelado = false;
+    const int result = m_plater->send_gcode(m_print_plate_idx, [](int, int, int, bool&) {});
+    if (result < 0) {
+        m_button_varias->Enable();
+        MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), _L("Send Failed"), wxOK | wxICON_ERROR);
+        dlg.ShowModal();
+        return;
+    }
+    (void) cancelado;
+    PrintPrepareData dados;
+    m_plater->get_print_job_data(&dados);
+    const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
+    m_button_varias->SetLabel(wxString::FromUTF8("Subindo o arquivo..."));
+    wxGetApp().studio_subir_para_a_farm(dados._3mf_path.string(), placa, m_current_project_name.utf8_string(),
+        [this](bool ok, std::string msg, std::string url) {
+            m_button_varias->SetLabel(wxString::FromUTF8("Mandar para várias"));
+            m_button_varias->Enable();
+            if (ok) {
+                wxLaunchDefaultBrowser(from_u8(url));
+            } else {
+                MessageDialog dlg(this, from_u8(msg), _L("Send Failed"), wxOK | wxICON_ERROR);
+                dlg.ShowModal();
+            }
+        });
+}
+
 void SelectMachineDialog::on_send_print()
 {
     BOOST_LOG_TRIVIAL(info) << "print_job: on_ok to send";
@@ -3605,7 +3648,10 @@ void SelectMachineDialog::on_send_print()
     if (!dev) return;
 
     MachineObject* obj_ = dev->get_selected_machine();
-    assert(obj_->get_dev_id() == m_printer_last_select);
+    // Studio dos Mochileiros: impressora da Farm não conecta direto e pode não ficar como "selecionada"
+    if (!obj_ || obj_->get_dev_id() != m_printer_last_select)
+        if (MachineObject* farm = dev->get_my_machine(m_printer_last_select); farm && !farm->studio_codigo.empty())
+            obj_ = farm;
     if (obj_ == nullptr) { return; }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ", print_job: for send task, current printer id =  " << m_printer_last_select << std::endl;
@@ -4018,9 +4064,6 @@ void  SelectMachineDialog::reset_timeout()
 static bool
 _compare_obj_names(MachineObject* obj1, MachineObject* obj2)
 {
-    // Studio dos Mochileiros: primeiro pela ordem do grupo de impressora
-    if (obj1->studio_grupo_seq != obj2->studio_grupo_seq)
-        return obj1->studio_grupo_seq < obj2->studio_grupo_seq;
     return obj1->get_dev_name() < obj2->get_dev_name();
 }
 
@@ -4835,6 +4878,10 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
 
     // Studio dos Mochileiros: impressora da Farm (veio da lista da nossa nuvem). O Studio não fala direto com ela: o
     // envio vai pelo portal, que confere se está livre. Aqui só conta se está ligada e se não está imprimindo.
+    if (m_button_varias && m_button_varias->IsShown() != !obj_->studio_codigo.empty()) {
+        m_button_varias->Show(!obj_->studio_codigo.empty());
+        m_panel_prepare->Layout();
+    }
     if (!obj_->studio_codigo.empty()) {
         if (!obj_->is_online())
             show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
@@ -7141,11 +7188,6 @@ void PrinterInfoBox::SetPrinters(const std::vector<MachineObject*>& sorted_print
         DropDown::Item drop_item;
         drop_item.text = get_shown_printer_name(obj);
         drop_item.text_static_tips = _get_tips(obj);
-        // Studio dos Mochileiros: o grupo de impressora vira um item que abre a lista dele ao lado
-        if (!obj->studio_grupo.empty()) {
-            drop_item.group_key   = from_u8(obj->studio_grupo);
-            drop_item.group_label = from_u8(obj->studio_grupo);
-        }
 
         // update image
         try

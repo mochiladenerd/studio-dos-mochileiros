@@ -628,6 +628,9 @@ public:
     void            studio_mandar_para_a_farm(const std::string& serie, const std::string& caminho_3mf, int placa,
                                               const std::string& nome, const std::map<std::string, std::string>& opcoes,
                                               std::function<void(bool, std::string)> fim);
+    // Sobe o 3MF fatiado ao portal e devolve o endereço da tela "Mandar para a Farm" com ele (várias impressoras).
+    void            studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
+                                             std::function<void(bool, std::string, std::string)> fim);
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
     std::vector<std::pair<std::string, wxString>> studio_campos_do_ajuste() const;
     // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = chaves do anterior.
