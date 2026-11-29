@@ -2838,6 +2838,11 @@ int OrcaCloudServiceAgent::get_user_print_info(unsigned int* http_code, std::str
             // Studio dos Mochileiros: o nome completo da impressora na Farm (o "name" é o apelido)
             if (printer.contains("codigo") && printer["codigo"].is_string())
                 device["dev_studio_codigo"] = printer["codigo"].get<std::string>();
+            // e o grupo de impressora (a árvore da lista), com a ordem dele
+            if (printer.contains("grupo") && printer["grupo"].is_string())
+                device["dev_studio_grupo"] = printer["grupo"].get<std::string>();
+            if (printer.contains("grupo_seq") && printer["grupo_seq"].is_number_integer())
+                device["dev_studio_grupo_seq"] = printer["grupo_seq"].get<int>();
 
             bool online = false;
             if (printer.contains("status_snapshot") && printer["status_snapshot"].is_object()) {

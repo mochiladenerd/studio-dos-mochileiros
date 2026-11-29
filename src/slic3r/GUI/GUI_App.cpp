@@ -6641,6 +6641,45 @@ static std::shared_ptr<ICloudServiceAgent> studio_nuvem()
     return agent ? agent->get_cloud_agent() : nullptr;
 }
 
+void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::string& caminho_3mf, int placa,
+                                        const std::string& nome, const std::map<std::string, std::string>& opcoes,
+                                        std::function<void(bool, std::string)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        fim(false, "Entre com a conta dos Mochileiros para mandar para a Farm.");
+        return;
+    }
+    // O upload pela nuvem da Bambu leva dezenas de segundos: espera longa.
+    auto http = Http::post(nuvem->get_cloud_service_host() + "/api/v1/printers/" + serie + "/imprimir");
+    http.header("Authorization", "Bearer " + token)
+        .timeout_connect(10)
+        .timeout_max(300)
+        .form_add("placa", std::to_string(placa))
+        .form_add("nome", nome);
+    for (const auto& kv : opcoes)
+        http.form_add(kv.first, kv.second);
+    http.form_add_file("arquivo", boost::filesystem::path(caminho_3mf), (nome.empty() ? "placa" : nome) + ".3mf")
+        .on_complete([this, fim](std::string body, unsigned) {
+            std::string msg = "Enviado para a Farm.";
+            bool ok = true;
+            try {
+                auto j = json::parse(body);
+                ok  = j.value("ok", true);
+                msg = j.value("mensagem", msg);
+            } catch (...) {}
+            CallAfter([fim, ok, msg]() { fim(ok, msg); });
+        })
+        .on_error([this, fim](std::string body, std::string erro, unsigned status) {
+            std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros."
+                                            : (status == 0 ? "Sem conexão com o portal agora." : "O portal não aceitou o envio.");
+            try { msg = json::parse(body).value("message", msg); } catch (...) {}
+            CallAfter([fim, msg]() { fim(false, msg); });
+        })
+        .perform();
+}
+
 static void studio_para_a_pagina_inicial(const std::string& js)
 {
     wxGetApp().CallAfter([js]() {

@@ -277,6 +277,8 @@ public:
 
     std::string dev_product_name;       // set by iot service, get /user/print
     std::string studio_codigo;          // Studio dos Mochileiros: nome completo na Farm, 2ª linha da lista
+    std::string studio_grupo;           // Studio dos Mochileiros: grupo de impressora (título na árvore da lista)
+    int         studio_grupo_seq{999999};
 
     std::string bind_user_name;
     std::string bind_user_id;

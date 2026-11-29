@@ -206,6 +206,11 @@ private:
     std::map<std::string, MachineObject*> m_bind_machine_list;
     std::map<std::string, MachineObject*> m_free_machine_list;
 
+    // Studio dos Mochileiros: título de cada grupo de impressora na lista (clique abre e fecha o grupo)
+    struct StudioTitulo { wxPanel* painel{nullptr}; wxStaticText* texto{nullptr}; };
+    std::map<std::string, StudioTitulo> m_studio_titulos;
+    StudioTitulo& studio_titulo_do_grupo(const std::string& grupo);
+
 private:
     void OnLeftUp(wxMouseEvent &event);
     void on_timer(wxTimerEvent &event);

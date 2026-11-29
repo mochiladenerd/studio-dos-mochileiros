@@ -3659,6 +3659,30 @@ void SelectMachineDialog::on_send_print()
             return;
         }
 
+        // Studio dos Mochileiros: impressora da Farm, o arquivo vai pelo portal
+        if (!obj_->studio_codigo.empty()) {
+            PrintPrepareData dados;
+            m_plater->get_print_job_data(&dados);
+            std::map<std::string, std::string> opcoes;
+            opcoes["nivelar_mesa"] = m_checkbox_list["bed_leveling"]->getValue() == "on" ? "1" : "0";
+            opcoes["calibrar_fluxo"] = m_checkbox_list["flow_cali"]->getValue() == "on" ? "1" : "0";
+            opcoes["ams_mapping"] = ams_mapping_array;
+            const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
+            wxString msg_farm = wxString::FromUTF8("Mandando para a Farm pelo portal dos Mochileiros...");
+            m_status_bar->update_status(msg_farm, m_export_3mf_cancel, 40, true);
+            wxGetApp().studio_mandar_para_a_farm(obj_->get_dev_id(), dados._3mf_path.string(), placa,
+                m_current_project_name.utf8_string(), opcoes, [this](bool ok, std::string msg) {
+                    if (ok) {
+                        finish_mode();
+                    } else {
+                        prepare_mode(true);
+                        MessageDialog dlg(this, from_u8(msg), _L("Send Failed"), wxOK | wxICON_ERROR);
+                        dlg.ShowModal();
+                    }
+                });
+            return;
+        }
+
         // export config 3mf if needed
         if (!obj_->is_lan_mode_printer()) {
             result = m_plater->export_config_3mf(m_print_plate_idx);
@@ -3994,6 +4018,9 @@ void  SelectMachineDialog::reset_timeout()
 static bool
 _compare_obj_names(MachineObject* obj1, MachineObject* obj2)
 {
+    // Studio dos Mochileiros: primeiro pela ordem do grupo de impressora
+    if (obj1->studio_grupo_seq != obj2->studio_grupo_seq)
+        return obj1->studio_grupo_seq < obj2->studio_grupo_seq;
     return obj1->get_dev_name() < obj2->get_dev_name();
 }
 
@@ -4804,6 +4831,18 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
             show_status(PrintDialogStatus::PrintStatusBlankPlate);
             return;
         }
+    }
+
+    // Studio dos Mochileiros: impressora da Farm (veio da lista da nossa nuvem). O Studio não fala direto com ela: o
+    // envio vai pelo portal, que confere se está livre. Aqui só conta se está ligada e se não está imprimindo.
+    if (!obj_->studio_codigo.empty()) {
+        if (!obj_->is_online())
+            show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
+        else if (obj_->iot_print_status == "printing" || obj_->iot_print_status == "preparing" || obj_->iot_print_status == "paused")
+            show_status(PrintDialogStatus::PrintStatusInPrinting);
+        else
+            show_status(PrintDialogStatus::PrintStatusReadyToGo);
+        return;
     }
 
     /** error check **/
@@ -7102,6 +7141,11 @@ void PrinterInfoBox::SetPrinters(const std::vector<MachineObject*>& sorted_print
         DropDown::Item drop_item;
         drop_item.text = get_shown_printer_name(obj);
         drop_item.text_static_tips = _get_tips(obj);
+        // Studio dos Mochileiros: o grupo de impressora vira um item que abre a lista dele ao lado
+        if (!obj->studio_grupo.empty()) {
+            drop_item.group_key   = from_u8(obj->studio_grupo);
+            drop_item.group_label = from_u8(obj->studio_grupo);
+        }
 
         // update image
         try

@@ -623,6 +623,11 @@ public:
     void            studio_aplicar_ajuste(DynamicPrintConfig& cfg) const;
     void            studio_ajuste_estado();
     void            studio_ajuste_enviar();
+    // Studio dos Mochileiros: manda o 3MF fatiado da placa para uma impressora da Farm, pelo portal.
+    // `fim(ok, mensagem)` volta na linha da tela.
+    void            studio_mandar_para_a_farm(const std::string& serie, const std::string& caminho_3mf, int placa,
+                                              const std::string& nome, const std::map<std::string, std::string>& opcoes,
+                                              std::function<void(bool, std::string)> fim);
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
     std::vector<std::pair<std::string, wxString>> studio_campos_do_ajuste() const;
     // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = chaves do anterior.

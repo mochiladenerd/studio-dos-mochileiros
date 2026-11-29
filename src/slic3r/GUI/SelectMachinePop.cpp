@@ -1,4 +1,5 @@
 #include "SelectMachinePop.hpp"
+#include <set>
 #include "I18N.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -678,6 +679,8 @@ void SelectMachinePopup::update_other_devices()
     BOOST_LOG_TRIVIAL(trace) << "SelectMachinePopup update_other_devices end";
 }
 
+std::set<std::string>& studio_grupos_fechados();
+
 void SelectMachinePopup::update_user_devices()
 {
     Slic3r::DeviceManager* dev = Slic3r::GUI::wxGetApp().getDeviceManager();
@@ -697,12 +700,25 @@ void SelectMachinePopup::update_user_devices()
         user_machine_list.push_back(it);
     }
 
+    // Studio dos Mochileiros: pela ordem do grupo de impressora e, dentro dele, pelo nome
     std::sort(user_machine_list.begin(), user_machine_list.end(), [&](auto& a, auto&b) {
             if (a.second && b.second) {
+                if (a.second->studio_grupo_seq != b.second->studio_grupo_seq)
+                    return a.second->studio_grupo_seq < b.second->studio_grupo_seq;
                 return a.second->get_dev_name().compare(b.second->get_dev_name()) < 0;
             }
             return false;
         });
+    bool studio_com_grupos = false;
+    std::map<std::string, int> studio_quantos;
+    for (auto& it : user_machine_list)
+        if (it.second && !it.second->studio_grupo.empty()) studio_com_grupos = true;
+    for (auto& it : user_machine_list)
+        if (it.second) studio_quantos[it.second->studio_grupo]++;
+    // A lista é remontada na ordem: título do grupo e as impressoras dele (os painéis continuam os mesmos).
+    m_sizer_my_devices->Clear(false);
+    for (auto& t : m_studio_titulos) t.second.painel->Hide();
+    std::string studio_grupo_atual = "\x01";
 
     BOOST_LOG_TRIVIAL(trace) << "SelectMachinePopup update_machine_list start";
     this->Freeze();
@@ -711,9 +727,23 @@ void SelectMachinePopup::update_user_devices()
 
     for (auto& elem : user_machine_list) {
         MachineObject* mobj = elem.second;
+        bool studio_fechado = false;
+        if (studio_com_grupos && mobj) {
+            studio_fechado = studio_grupos_fechados().count(mobj->studio_grupo) > 0;
+            if (mobj->studio_grupo != studio_grupo_atual) {
+                studio_grupo_atual = mobj->studio_grupo;
+                StudioTitulo& t = studio_titulo_do_grupo(studio_grupo_atual);
+                const wxString nome = studio_grupo_atual.empty() ? _L("Outras") : from_u8(studio_grupo_atual);
+                t.texto->SetLabel(wxString::FromUTF8(studio_fechado ? "\u25B8 " : "\u25BE ") + nome +
+                                  wxString::Format(" (%d)", studio_quantos[studio_grupo_atual]));
+                t.painel->Show();
+                m_sizer_my_devices->Add(t.painel, 0, wxEXPAND, 0);
+            }
+        }
         MachineObjectPanel* op = nullptr;
         if (i < m_user_list_machine_panel.size()) {
             op = m_user_list_machine_panel[i]->mPanel;
+            m_sizer_my_devices->Add(op, 0, wxEXPAND, 0);
 #if defined(__WINDOWS__)
 			if (!search_for_printer(mobj)) {
 				op->Hide();
@@ -731,6 +761,7 @@ void SelectMachinePopup::update_user_devices()
             m_user_list_machine_panel.push_back(mpanel);
             m_sizer_my_devices->Add(op, 0, wxEXPAND, 0);
         }
+        if (studio_fechado) op->Hide();
         i++;
         op->update_machine_info(mobj, true);
         //set in lan
@@ -820,6 +851,7 @@ void SelectMachinePopup::update_user_devices()
     for (int j = i; j < m_user_list_machine_panel.size(); j++) {
         m_user_list_machine_panel[j]->mPanel->update_machine_info(nullptr);
         m_user_list_machine_panel[j]->mPanel->Hide();
+        m_sizer_my_devices->Add(m_user_list_machine_panel[j]->mPanel, 0, wxEXPAND, 0);
     }
     //m_sizer_my_devices->Layout();
 
@@ -832,6 +864,39 @@ void SelectMachinePopup::update_user_devices()
 	Fit();
 	this->Thaw();
     m_my_devices_count = i;
+}
+
+// Studio dos Mochileiros: grupos fechados valem enquanto o Studio estiver aberto (a janela é recriada às vezes).
+std::set<std::string>& studio_grupos_fechados()
+{
+    static std::set<std::string> fechados;
+    return fechados;
+}
+
+SelectMachinePopup::StudioTitulo& SelectMachinePopup::studio_titulo_do_grupo(const std::string& grupo)
+{
+    auto it = m_studio_titulos.find(grupo);
+    if (it != m_studio_titulos.end())
+        return it->second;
+    StudioTitulo t;
+    t.painel = new wxPanel(m_scrolledWindow, wxID_ANY);
+    t.painel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour(253, 240, 232)));
+    t.painel->SetCursor(wxCursor(wxCURSOR_HAND));
+    auto* sizer = new wxBoxSizer(wxHORIZONTAL);
+    t.texto = new wxStaticText(t.painel, wxID_ANY, wxEmptyString);
+    t.texto->SetFont(Label::Head_13);
+    t.texto->SetForegroundColour(StateColor::darkModeColorFor(wxColour(180, 86, 15)));
+    t.texto->SetCursor(wxCursor(wxCURSOR_HAND));
+    sizer->Add(t.texto, 1, wxALIGN_CENTER_VERTICAL | wxLEFT | wxTOP | wxBOTTOM, FromDIP(8));
+    t.painel->SetSizer(sizer);
+    auto alternar = [this, grupo](wxMouseEvent&) {
+        auto& f = studio_grupos_fechados();
+        if (f.count(grupo)) f.erase(grupo); else f.insert(grupo);
+        CallAfter([this]() { update_user_devices(); });
+    };
+    t.painel->Bind(wxEVT_LEFT_UP, alternar);
+    t.texto->Bind(wxEVT_LEFT_UP, alternar);
+    return m_studio_titulos.emplace(grupo, t).first->second;
 }
 
 bool SelectMachinePopup::search_for_printer(MachineObject* obj)
