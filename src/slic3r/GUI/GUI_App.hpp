@@ -634,6 +634,8 @@ public:
     // A aba Dispositivo das impressoras da Farm: pede ao portal o estado da impressora (o mesmo JSON "push_status"
     // que ela mandaria pelo MQTT) e entrega à máquina selecionada. Chamada a cada segundo pela aba; pede de 3 em 3 s.
     void            studio_estado_da_farm(const std::string& serie);
+    // Os lotes abertos da Fila da Farm (id, nome), para o "Juntar ao lote" do Enviar. `fim` volta na linha da tela.
+    void            studio_lotes_da_farm(std::function<void(std::vector<std::pair<std::string, std::string>>)> fim);
     bool            m_studio_estado_pedindo { false };
     std::chrono::steady_clock::time_point m_studio_estado_ultimo {};
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).

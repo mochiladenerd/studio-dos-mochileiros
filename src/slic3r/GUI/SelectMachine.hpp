@@ -391,6 +391,10 @@ protected:
     wxBoxSizer*                         m_warn_when_drying_sizer{ nullptr };
     Button*                             m_button_ensure{ nullptr };
     Button*                             m_button_varias{ nullptr };  // Studio dos Mochileiros
+    // Studio dos Mochileiros: para onde vai o envio da Farm - agora, a fila desta impressora ou um lote aberto.
+    ComboBox*                           m_combo_destino{ nullptr };
+    std::vector<std::string>            m_destinos;          // "agora", "fila" ou o id do lote, na ordem do combo
+    std::string                         m_destinos_de;       // a série para a qual o combo foi montado
     wxStaticBitmap *                    m_rename_button{nullptr};
     wxStaticBitmap*                     m_staticbitmap{ nullptr };
     wxStaticBitmap*                     m_bitmap_last_plate{ nullptr };
@@ -505,6 +509,7 @@ public:
     void show_errors(wxString& info);
     void on_ok_btn(wxCommandEvent& event);
     void studio_mandar_para_varias();
+    void studio_montar_destinos(const std::string& serie);
     void Enable_Auto_Refill(bool enable);
     void on_send_print();
     void clear_ip_address_config(wxCommandEvent& e);

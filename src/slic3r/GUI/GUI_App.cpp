@@ -6716,6 +6716,27 @@ void GUI_App::studio_estado_da_farm(const std::string& serie)
         .perform();
 }
 
+void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std::string, std::string>>)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty())
+        return;
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/farm/lotes")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(15)
+        .on_complete([this, fim](std::string body, unsigned) {
+            std::vector<std::pair<std::string, std::string>> lotes;
+            try {
+                for (const auto& l : json::parse(body).at("data"))
+                    lotes.emplace_back(std::to_string(l.value("id", 0)), l.value("nome", std::string()));
+            } catch (...) {}
+            CallAfter([fim, lotes]() { fim(lotes); });
+        })
+        .perform();
+}
+
 void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
                                        std::function<void(bool, std::string, std::string)> fim)
 {

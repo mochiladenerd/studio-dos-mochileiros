@@ -130,6 +130,7 @@
 #include "slic3r/GUI/Jobs/BindJob.hpp"
 #include "slic3r/GUI/Tabbook.hpp"
 #include "slic3r/GUI/Widgets/ComboBox.hpp"
+#include <wx/weakref.h>
 #include "slic3r/GUI/Widgets/PopupWindow.hpp"
 #include "slic3r/Utils/IPrinterAgent.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
@@ -774,7 +775,14 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
     m_button_varias->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { studio_mandar_para_varias(); });
     m_button_varias->Hide();
 
+    // Studio dos Mochileiros (Hugo, 29/11/2026): "ao enviar podemos ter a opção de enviar ou selecionar um lote"
+    m_combo_destino = new ComboBox(m_panel_prepare, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                   wxSize(FromDIP(300), -1), 0, nullptr, wxCB_READONLY);
+    m_combo_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { update_show_status(); });
+    m_combo_destino->Hide();
+
     m_sizer_pcont->Add(0, 0, 1, wxEXPAND, 0);
+    m_sizer_pcont->Add(m_combo_destino, 0, wxALIGN_CENTER | wxBOTTOM, FromDIP(8));
     m_sizer_pcont->Add(m_button_ensure, 0,wxALIGN_CENTER, 0);
     m_sizer_pcont->Add(m_button_varias, 0, wxALIGN_CENTER | wxTOP, FromDIP(6));
 
@@ -3604,6 +3612,26 @@ void SelectMachineDialog::navigate_to_timelapse_page()
 
 // Studio dos Mochileiros: fatia a placa como no Enviar, sobe o arquivo uma vez ao portal e abre a tela "Mandar para a
 // Farm" com ele escolhido, para marcar as impressoras.
+void SelectMachineDialog::studio_montar_destinos(const std::string& serie)
+{
+    // O combo começa com as duas opções fixas e ganha os lotes abertos quando o portal responder.
+    m_destinos_de = serie;
+    m_destinos    = {"agora", "fila"};
+    m_combo_destino->Clear();
+    m_combo_destino->Append(wxString::FromUTF8("Imprimir agora nesta impressora"));
+    m_combo_destino->Append(wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)"));
+    m_combo_destino->SetSelection(0);
+    wxWeakRef<SelectMachineDialog> eu(this);
+    wxGetApp().studio_lotes_da_farm([eu, serie](std::vector<std::pair<std::string, std::string>> lotes) {
+        if (!eu || eu->m_destinos_de != serie)
+            return;
+        for (const auto& l : lotes) {
+            eu->m_destinos.push_back(l.first);
+            eu->m_combo_destino->Append(wxString::FromUTF8("Juntar ao lote: ") + wxString::FromUTF8(l.second));
+        }
+    });
+}
+
 void SelectMachineDialog::studio_mandar_para_varias()
 {
     if (m_print_type != PrintFromType::FROM_NORMAL) return;
@@ -3720,6 +3748,10 @@ void SelectMachineDialog::on_send_print()
             opcoes["nivelar_mesa"] = m_checkbox_list["bed_leveling"]->getValue() == "on" ? "1" : "0";
             opcoes["calibrar_fluxo"] = m_checkbox_list["flow_cali"]->getValue() == "on" ? "1" : "0";
             opcoes["ams_mapping"] = ams_mapping_array;
+            {
+                const int sel = m_combo_destino ? m_combo_destino->GetSelection() : -1;
+                opcoes["destino"] = (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : "agora";
+            }
             const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
             wxString msg_farm = wxString::FromUTF8("Mandando para a Farm pelo portal dos Mochileiros...");
             m_status_bar->update_status(msg_farm, m_export_3mf_cancel, 40, true);
@@ -4890,8 +4922,19 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         m_button_varias->Show(!obj_->studio_codigo.empty());
         m_panel_prepare->Layout();
     }
+    if (m_combo_destino && m_combo_destino->IsShown() != !obj_->studio_codigo.empty()) {
+        m_combo_destino->Show(!obj_->studio_codigo.empty());
+        m_panel_prepare->Layout();
+    }
+    if (!obj_->studio_codigo.empty() && m_destinos_de != obj_->get_dev_id())
+        studio_montar_destinos(obj_->get_dev_id());
     if (!obj_->studio_codigo.empty()) {
-        if (!obj_->is_online())
+        // Pôr na fila ou num lote não precisa da impressora livre agora: a Fila manda quando ela estiver.
+        const int sel_destino = m_combo_destino ? m_combo_destino->GetSelection() : 0;
+        const bool agora = sel_destino <= 0 || sel_destino >= (int) m_destinos.size() || m_destinos[sel_destino] == "agora";
+        if (!agora)
+            show_status(PrintDialogStatus::PrintStatusReadyToGo);
+        else if (!obj_->is_online())
             show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
         else if (obj_->iot_print_status == "printing" || obj_->iot_print_status == "preparing" || obj_->iot_print_status == "paused")
             show_status(PrintDialogStatus::PrintStatusInPrinting);
