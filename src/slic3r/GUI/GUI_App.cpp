@@ -5403,7 +5403,18 @@ std::string GUI_App::get_printer_cloud_provider() const
     const std::string agent_id = resolve_printer_agent_id(
         preset_bundle ? preset_bundle->printers.get_edited_preset().config.opt_string("printer_agent")
                       : std::string());
-    return agent_id == BBL_PRINTER_AGENT_ID ? BBL_CLOUD_PROVIDER : ORCA_CLOUD_PROVIDER;
+    return studio_nuvem_das_impressoras(agent_id);
+}
+
+// Studio dos Mochileiros: impressora Bambu procura a lista na nuvem da Bambu. Quem entrou só com a conta dos
+// Mochileiros (sem a da Bambu) recebe a lista da nossa nuvem, que traz as impressoras da Farm com o estado.
+std::string GUI_App::studio_nuvem_das_impressoras(const std::string& agent_id) const
+{
+    if (agent_id != BBL_PRINTER_AGENT_ID)
+        return ORCA_CLOUD_PROVIDER;
+    if (m_agent && !m_agent->is_user_login(BBL_CLOUD_PROVIDER) && m_agent->is_user_login(ORCA_CLOUD_PROVIDER))
+        return ORCA_CLOUD_PROVIDER;
+    return BBL_CLOUD_PROVIDER;
 }
 
 

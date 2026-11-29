@@ -216,7 +216,7 @@ namespace Slic3r
     {
         const std::string agent_id = get_current_printer_agent_id();
         if (!agent_id.empty())
-            return agent_id == BBL_PRINTER_AGENT_ID ? BBL_CLOUD_PROVIDER : ORCA_CLOUD_PROVIDER;
+            return GUI::wxGetApp().studio_nuvem_das_impressoras(agent_id);
         return GUI::wxGetApp().get_printer_cloud_provider();
     }
 
