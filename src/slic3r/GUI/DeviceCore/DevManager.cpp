@@ -1038,7 +1038,15 @@ namespace Slic3r
                         obj->set_dev_name(elem["dev_name"].get<std::string>());
                     if (!elem["dev_online"].is_null())
                         obj->m_is_online = elem["dev_online"].get<bool>();
-                    if (elem.contains("dev_model_name") && !elem["dev_model_name"].is_null()) {
+                    // Studio dos Mochileiros: a marca vem antes do modelo, porque a que não é Bambu tem o nome do modelo
+                    // ("Anycubic Kobra X", "Snapmaker U1") e não um código da Bambu para procurar nas séries.
+                    if (elem.contains("dev_studio_marca") && elem["dev_studio_marca"].is_string())
+                        obj->studio_marca = elem["dev_studio_marca"].get<std::string>();
+                    if (elem.contains("dev_studio_camera_url") && elem["dev_studio_camera_url"].is_string())
+                        obj->studio_camera_url = elem["dev_studio_camera_url"].get<std::string>();
+                    if (!obj->studio_e_bambu() && elem.contains("dev_model_name") && elem["dev_model_name"].is_string()) {
+                        obj->printer_type = elem["dev_model_name"].get<std::string>();
+                    } else if (elem.contains("dev_model_name") && !elem["dev_model_name"].is_null()) {
                         auto printer_type = elem["dev_model_name"].get<std::string>();
                         for (const auto &pair : device_subseries) {
                             auto it = std::find(pair.second.begin(), pair.second.end(), printer_type);

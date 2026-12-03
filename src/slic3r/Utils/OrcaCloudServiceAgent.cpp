@@ -2843,6 +2843,11 @@ int OrcaCloudServiceAgent::get_user_print_info(unsigned int* http_code, std::str
                 device["dev_studio_grupo"] = printer["grupo"].get<std::string>();
             if (printer.contains("grupo_seq") && printer["grupo_seq"].is_number_integer())
                 device["dev_studio_grupo_seq"] = printer["grupo_seq"].get<int>();
+            // 1.11.13: a Farm inteira vem na lista (Anycubic e as do servidor da farm), com a marca e o endereço do modal
+            if (printer.contains("marca") && printer["marca"].is_string())
+                device["dev_studio_marca"] = printer["marca"].get<std::string>();
+            if (printer.contains("camera_url") && printer["camera_url"].is_string())
+                device["dev_studio_camera_url"] = printer["camera_url"].get<std::string>();
 
             bool online = false;
             if (printer.contains("status_snapshot") && printer["status_snapshot"].is_object()) {

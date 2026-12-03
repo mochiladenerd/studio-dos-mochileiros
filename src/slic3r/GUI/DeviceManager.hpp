@@ -279,6 +279,11 @@ public:
     std::string studio_codigo;          // Studio dos Mochileiros: nome completo na Farm, 2ª linha da lista
     std::string studio_grupo;           // Studio dos Mochileiros: grupo de impressora (título na árvore da lista)
     int         studio_grupo_seq{999999};
+    // Studio dos Mochileiros (1.11.13): a marca que o portal manda ("bambu", "anycubic" ou "farm") decide o que a
+    // impressora aceita, e o endereço do modal dela no portal (câmeras, pausar, parar, luz e comandos).
+    std::string studio_marca;
+    std::string studio_camera_url;
+    bool        studio_e_bambu() const { return studio_marca.empty() || studio_marca == "bambu"; }
 
     std::string bind_user_name;
     std::string bind_user_id;
