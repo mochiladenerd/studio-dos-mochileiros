@@ -362,7 +362,8 @@ public:
         eSendToPrinterAll    = 6,
         eUploadGcode         = 7,
         eExportAllSlicedFile = 8,
-        ePrintMultiMachine   = 9
+        ePrintMultiMachine   = 9,
+        eStudioFarm          = 10  // Studio dos Mochileiros: Enviar para a Farm (perfis que não são Bambu)
     };
 
     void update_layout();

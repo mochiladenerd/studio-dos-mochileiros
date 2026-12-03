@@ -3862,6 +3862,8 @@ void Sidebar::update_all_preset_comboboxes()
 
 
         p_mainframe->set_print_button_to_default(print_btn_type);
+        // Studio dos Mochileiros: logado e com a Farm, o botão vira "Enviar para a Farm" (o portal responde depois)
+        wxGetApp().studio_padrao_do_imprimir();
 
     }
 

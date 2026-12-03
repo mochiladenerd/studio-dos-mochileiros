@@ -636,12 +636,25 @@ public:
     void            studio_estado_da_farm(const std::string& serie);
     // Os lotes abertos da Fila da Farm (id, nome), para o "Juntar ao lote" do Enviar. `fim` volta na linha da tela.
     void            studio_lotes_da_farm(std::function<void(std::vector<std::pair<std::string, std::string>>)> fim);
+    // 1.11.13 - Uma impressora da Farm como o portal manda em /api/v1/printers (todas as marcas), para a janela
+    // "Enviar para a Farm" dos perfis que não são Bambu, que não passa pela lista de dispositivos do Orca.
+    struct StudioImpressoraDaFarm {
+        std::string id, nome, modelo, marca, codigo, grupo, camera_url, estado;
+        int         grupo_seq{999999};
+        int         progresso{-1};
+        bool        online{false};
+    };
+    // A lista da Farm pelo portal. `fim(ok, lista)` volta na linha da tela; ok=false quando o portal não respondeu.
+    void            studio_impressoras_da_farm(std::function<void(bool, std::vector<StudioImpressoraDaFarm>)> fim);
     // O endereço do portal (sem o /studio da nuvem), tirado do mesmo endereço que o Studio usa para a nuvem.
     std::string     studio_endereco_do_portal() const;
     // O modal da impressora na Fila da Farm (as duas câmeras, pausar, continuar, parar, luz e comandos). Usa o
     // camera_url do portal e, vazio, monta {portal}/mochileiros/impressoras/fila-da-farm?aba=impressoras&imp=<chave>.
     std::string     studio_endereco_das_cameras(const std::string& chave, const std::string& camera_url) const;
     void            studio_abrir_cameras(const std::string& chave, const std::string& camera_url) const;
+    // Perfil que não é Bambu, com a conta dos Mochileiros e a Farm com impressoras: o botão de imprimir passa a ser
+    // "Enviar para a Farm". Pergunta ao portal; quem não tem Farm fica com o botão de sempre.
+    void            studio_padrao_do_imprimir();
     bool            m_studio_estado_pedindo { false };
     std::chrono::steady_clock::time_point m_studio_estado_ultimo {};
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).

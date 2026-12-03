@@ -155,6 +155,7 @@
 #include "slic3r/GUI/Widgets/SideButton.hpp"
 #include "slic3r/plugin/host/PluginPages.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
+#include "StudioFarmDialog.hpp"
 #include <wx/defs.h>
 #include <cassert>
 #include <wx/display.h>
@@ -2198,6 +2199,7 @@ const char* print_select_type_key(MainFrame::PrintSelectType type)
     case MainFrame::eSendToPrinter:       return "send_to_printer";
     case MainFrame::eSendToPrinterAll:    return "send_to_printer_all";
     case MainFrame::ePrintMultiMachine:   return "print_multi_machine";
+    case MainFrame::eStudioFarm:          return "studio_farm";
     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
     }
     return "";
@@ -2216,6 +2218,7 @@ wxString print_select_type_label(MainFrame::PrintSelectType type)
     case MainFrame::eSendToPrinter:       return _L("Send");
     case MainFrame::eSendToPrinterAll:    return _L("Send all");
     case MainFrame::ePrintMultiMachine:   return _L("Send to Multi-device");
+    case MainFrame::eStudioFarm:          return wxString::FromUTF8("Enviar para a Farm");
     case MainFrame::eUploadGcode:         break; // Orca: no dropdown entry, never selectable
     }
     return _L("Print plate");
@@ -2230,6 +2233,10 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
 
     if (preset_bundle && !preset_bundle->is_bbl_vendor() && !use_printer_agents) {
         // ThirdParty actions
+        // Studio dos Mochileiros: com a conta dos Mochileiros, a janela de envio da Farm (agora, separação, fila, lote ou
+        // exportar). Sem a conta, nada muda para quem usa o próprio servidor de impressão.
+        if (wxGetApp().is_user_login(ORCA_CLOUD_PROVIDER))
+            actions.push_back(eStudioFarm);
         actions.push_back(eSendGcode);
         // Orca: when the printer accepts a .gcode.3mf (the "Support 3MF as gcode" option),
         // also offer exporting the sliced .gcode.3mf bundle
@@ -2448,6 +2455,13 @@ wxBoxSizer* MainFrame::create_side_tools()
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_TO_PRINTER));
             else if (m_print_select == eSendToPrinterAll)
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SEND_TO_PRINTER_ALL));
+            else if (m_print_select == eStudioFarm) {
+                m_plater->apply_background_progress();
+                m_print_enable = get_enable_print_status();
+                m_print_btn->Enable(m_print_enable);
+                if (m_print_enable)
+                    StudioFarmDialog::abrir(m_plater);
+            }
             /* else if (m_print_select == ePrintMultiMachine)
                  wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_MULTI_MACHINE));*/
         });
@@ -2651,6 +2665,13 @@ bool MainFrame::get_enable_print_status()
         {
             enable = false;
         }
+        enable = enable && !is_all_plates;
+    }
+    else if (m_print_select == eStudioFarm)
+    {
+        // O que vai para a Farm é o .gcode.3mf da placa, o mesmo do "Exportar arquivo fatiado da placa"
+        if (!current_plate->is_slice_result_ready_for_export())
+            enable = false;
         enable = enable && !is_all_plates;
     }
 

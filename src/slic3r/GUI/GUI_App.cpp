@@ -6249,6 +6249,10 @@ void GUI_App::on_user_login_handle(wxCommandEvent &evt)
         start_sync_user_preset();
     }
 
+    // Studio dos Mochileiros: com a conta dos Mochileiros, perfil que não é Bambu passa a imprimir pela Farm.
+    if (provider == ORCA_CLOUD_PROVIDER)
+        studio_padrao_do_imprimir();
+
     // Re-seed the embedded OrcaCloud pane if it is already open, so it picks up the new session
     // without waiting for the next open. On a fresh login or account switch this invalidates any
     // in-flight handoff for the previous account and loads the Start URL with the new user_id, so
@@ -6737,6 +6741,68 @@ void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std:
         .perform();
 }
 
+void GUI_App::studio_impressoras_da_farm(std::function<void(bool, std::vector<StudioImpressoraDaFarm>)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        fim(false, {});
+        return;
+    }
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/printers")
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(20)
+        .on_complete([this, fim](std::string body, unsigned) {
+            std::vector<StudioImpressoraDaFarm> lista;
+            bool ok = true;
+            try {
+                for (const auto& p : json::parse(body).at("data")) {
+                    // Como no get_user_print_info: quem só vê não manda imprimir.
+                    const std::string papel = p.value("access_role", std::string());
+                    if (papel.empty() || papel == "viewer")
+                        continue;
+                    StudioImpressoraDaFarm i;
+                    auto texto = [&p](const char* chave) {
+                        return p.contains(chave) && p[chave].is_string() ? p[chave].get<std::string>() : std::string();
+                    };
+                    i.id         = texto("id");
+                    i.nome       = texto("name");
+                    i.modelo     = texto("model");
+                    i.marca      = texto("marca");
+                    i.codigo     = texto("codigo");
+                    i.grupo      = texto("grupo");
+                    i.camera_url = texto("camera_url");
+                    if (p.contains("grupo_seq") && p["grupo_seq"].is_number_integer())
+                        i.grupo_seq = p["grupo_seq"].get<int>();
+                    if (p.contains("status_snapshot") && p["status_snapshot"].is_object()) {
+                        const auto st = p["status_snapshot"].value("status", json::object());
+                        if (st.is_object()) {
+                            const auto con = st.value("connection", json::object());
+                            i.online = con.is_object() && con.value("state", std::string()) == "online";
+                            const auto job = st.value("job", json::object());
+                            if (job.is_object()) {
+                                if (job.contains("state") && job["state"].is_string())
+                                    i.estado = job["state"].get<std::string>();
+                                if (job.contains("progress") && job["progress"].is_number())
+                                    i.progresso = (int) job["progress"].get<double>();
+                            }
+                        }
+                    }
+                    if (!i.id.empty())
+                        lista.push_back(std::move(i));
+                }
+            } catch (...) {
+                ok = false;
+            }
+            CallAfter([fim, ok, lista]() { fim(ok, lista); });
+        })
+        .on_error([this, fim](std::string, std::string, unsigned) {
+            CallAfter([fim]() { fim(false, {}); });
+        })
+        .perform();
+}
+
 std::string GUI_App::studio_endereco_do_portal() const
 {
     // A nuvem é {portal}/studio (orca_api_url no app_config, padrão https://mochiladenerd.com.br/studio). Tirando o
@@ -6771,6 +6837,23 @@ void GUI_App::studio_abrir_cameras(const std::string& chave, const std::string& 
     if (chave.empty() && camera_url.empty())
         return;
     wxLaunchDefaultBrowser(from_u8(studio_endereco_das_cameras(chave, camera_url)));
+}
+
+void GUI_App::studio_padrao_do_imprimir()
+{
+    // Só perfil que não é Bambu e fora do modo "printer agents": nos outros o botão já é "Imprimir placa", que abre a
+    // janela de envio com as impressoras da Farm.
+    if (!preset_bundle || !mainframe || preset_bundle->is_bbl_vendor() || app_config->get_bool("use_printer_agents"))
+        return;
+    if (!m_agent || !m_agent->is_user_login(ORCA_CLOUD_PROVIDER))
+        return;
+    studio_impressoras_da_farm([this](bool ok, std::vector<StudioImpressoraDaFarm> lista) {
+        if (!ok || lista.empty() || is_closing() || !mainframe || !preset_bundle)
+            return;
+        if (preset_bundle->is_bbl_vendor() || app_config->get_bool("use_printer_agents"))
+            return;
+        mainframe->set_print_button_to_default(MainFrame::eStudioFarm);
+    });
 }
 
 void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
