@@ -89,6 +89,8 @@ private:
 
 	/* side tools */
     SideTools*      m_side_tools{nullptr};
+    // Studio dos Mochileiros: abre no navegador o modal da impressora da Farm (as duas câmeras e os comandos)
+    Button*         m_studio_cameras{nullptr};
     SelectMachinePopup m_select_machine;
 
 	/* images */

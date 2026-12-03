@@ -196,6 +196,21 @@ void MonitorPanel::init_tabpanel()
     m_side_tools = new SideTools(this, wxID_ANY);
     wxBoxSizer* sizer_side_tools = new wxBoxSizer(wxVERTICAL);
     sizer_side_tools->Add(m_side_tools, 1, wxEXPAND, 0);
+    // Studio dos Mochileiros (Hugo, 03/12/2026: "ver as câmeras e tal ... as duas se houver"): o Studio não tem a
+    // imagem das impressoras da Farm (a ponte é pela nuvem); o portal tem, com pausar, continuar, parar, luz e
+    // comandos. O botão abre esse modal no navegador. Só aparece para impressora que veio da Farm.
+    m_studio_cameras = new Button(this, wxString::FromUTF8("Câmeras e comandos"));
+    m_studio_cameras->SetStyle(ButtonStyle::Confirm, ButtonType::Window);
+    m_studio_cameras->SetToolTip(wxString::FromUTF8("Abre no navegador a impressora na Fila da Farm: as câmeras, pausar, "
+                                                    "continuar, parar, luz e comandos."));
+    m_studio_cameras->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
+        Slic3r::DeviceManager* dev = wxGetApp().getDeviceManager();
+        MachineObject* sel = dev ? dev->get_selected_machine() : nullptr;
+        if (sel && !sel->studio_codigo.empty())
+            wxGetApp().studio_abrir_cameras(sel->get_dev_id(), sel->studio_camera_url);
+    });
+    m_studio_cameras->Hide();
+    sizer_side_tools->Add(m_studio_cameras, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(8));
     m_tabpanel             = new Tabbook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sizer_side_tools, wxNB_LEFT | wxTAB_TRAVERSAL | wxNB_NOPAGETHEME);
     m_side_tools->set_table_panel(m_tabpanel);
     m_tabpanel->SetBackgroundColour(wxColour("#FEFFFF"));
@@ -388,6 +403,11 @@ void MonitorPanel::update_all()
     // Studio dos Mochileiros: impressora da Farm recebe o estado pelo portal (sem o plugin da Bambu).
     if (obj && !obj->studio_codigo.empty())
         wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+    if (m_studio_cameras && m_studio_cameras->IsShown() != (obj && !obj->studio_codigo.empty())) {
+        m_studio_cameras->Show(obj && !obj->studio_codigo.empty());
+        m_studio_cameras->GetParent()->Layout();
+        m_tabpanel->Layout();
+    }
 
     if (!obj) {
         show_status((int)MONITOR_NO_PRINTER);

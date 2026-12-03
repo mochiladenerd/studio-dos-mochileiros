@@ -6737,6 +6737,42 @@ void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std:
         .perform();
 }
 
+std::string GUI_App::studio_endereco_do_portal() const
+{
+    // A nuvem é {portal}/studio (orca_api_url no app_config, padrão https://mochiladenerd.com.br/studio). Tirando o
+    // /studio sobra o portal; num endereço diferente fica só a origem (https://host).
+    std::string base;
+    if (m_agent)
+        base = m_agent->get_cloud_service_host(ORCA_CLOUD_PROVIDER);
+    while (!base.empty() && base.back() == '/')
+        base.pop_back();
+    const std::string sufixo = "/studio";
+    if (base.size() > sufixo.size() && base.compare(base.size() - sufixo.size(), sufixo.size(), sufixo) == 0)
+        return base.substr(0, base.size() - sufixo.size());
+    const auto esquema = base.find("://");
+    if (esquema != std::string::npos) {
+        const auto barra = base.find('/', esquema + 3);
+        return barra == std::string::npos ? base : base.substr(0, barra);
+    }
+    return "https://mochiladenerd.com.br";
+}
+
+std::string GUI_App::studio_endereco_das_cameras(const std::string& chave, const std::string& camera_url) const
+{
+    if (camera_url.rfind("http://", 0) == 0 || camera_url.rfind("https://", 0) == 0)
+        return camera_url;
+    if (!camera_url.empty() && camera_url[0] == '/')
+        return studio_endereco_do_portal() + camera_url;
+    return studio_endereco_do_portal() + "/mochileiros/impressoras/fila-da-farm?aba=impressoras&imp=" + Http::url_encode(chave);
+}
+
+void GUI_App::studio_abrir_cameras(const std::string& chave, const std::string& camera_url) const
+{
+    if (chave.empty() && camera_url.empty())
+        return;
+    wxLaunchDefaultBrowser(from_u8(studio_endereco_das_cameras(chave, camera_url)));
+}
+
 void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
                                        std::function<void(bool, std::string, std::string)> fim)
 {

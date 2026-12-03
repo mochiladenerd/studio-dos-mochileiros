@@ -636,6 +636,12 @@ public:
     void            studio_estado_da_farm(const std::string& serie);
     // Os lotes abertos da Fila da Farm (id, nome), para o "Juntar ao lote" do Enviar. `fim` volta na linha da tela.
     void            studio_lotes_da_farm(std::function<void(std::vector<std::pair<std::string, std::string>>)> fim);
+    // O endereço do portal (sem o /studio da nuvem), tirado do mesmo endereço que o Studio usa para a nuvem.
+    std::string     studio_endereco_do_portal() const;
+    // O modal da impressora na Fila da Farm (as duas câmeras, pausar, continuar, parar, luz e comandos). Usa o
+    // camera_url do portal e, vazio, monta {portal}/mochileiros/impressoras/fila-da-farm?aba=impressoras&imp=<chave>.
+    std::string     studio_endereco_das_cameras(const std::string& chave, const std::string& camera_url) const;
+    void            studio_abrir_cameras(const std::string& chave, const std::string& camera_url) const;
     bool            m_studio_estado_pedindo { false };
     std::chrono::steady_clock::time_point m_studio_estado_ultimo {};
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
