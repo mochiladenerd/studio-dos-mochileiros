@@ -395,6 +395,7 @@ protected:
     ComboBox*                           m_combo_destino{ nullptr };
     std::vector<std::string>            m_destinos;          // "agora", "fila" ou o id do lote, na ordem do combo
     std::string                         m_destinos_de;       // a série para a qual o combo foi montado
+    std::vector<std::pair<std::string, std::string>> m_lotes_da_farm;  // (id, nome) dos lotes abertos, para refazer o combo
     wxStaticBitmap *                    m_rename_button{nullptr};
     wxStaticBitmap*                     m_staticbitmap{ nullptr };
     wxStaticBitmap*                     m_bitmap_last_plate{ nullptr };
@@ -510,6 +511,8 @@ public:
     void on_ok_btn(wxCommandEvent& event);
     void studio_mandar_para_varias();
     void studio_montar_destinos(const std::string& serie);
+    void studio_preencher_destinos();
+    std::string studio_destino() const;
     void Enable_Auto_Refill(bool enable);
     void on_send_print();
     void clear_ip_address_config(wxCommandEvent& e);

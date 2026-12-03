@@ -778,7 +778,12 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
     // Studio dos Mochileiros (Hugo, 29/11/2026): "ao enviar podemos ter a opção de enviar ou selecionar um lote"
     m_combo_destino = new ComboBox(m_panel_prepare, wxID_ANY, wxEmptyString, wxDefaultPosition,
                                    wxSize(FromDIP(300), -1), 0, nullptr, wxCB_READONLY);
-    m_combo_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { update_show_status(); });
+    m_combo_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) {
+        // Com a impressora escolhida, como no timer (sem ela a conferência dava "impressora inválida" até o próximo ciclo).
+        DeviceManager* dev = wxGetApp().getDeviceManager();
+        update_show_status(dev ? dev->get_my_machine(m_printer_last_select) : nullptr);
+        update_print_status_msg();
+    });
     m_combo_destino->Hide();
 
     m_sizer_pcont->Add(0, 0, 1, wxEXPAND, 0);
@@ -2783,6 +2788,13 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
     // Studio dos Mochileiros: impressora da Farm. As conferências daqui (AMS, bico, avisos de timelapse) leem a conexão
     // direta com a impressora, que o Studio não tem; o portal confere se ela está livre e escolhe a bandeja pela cor.
     if (!obj_->studio_codigo.empty()) {
+        // "Exportar .gcode.3mf": a função do próprio Orca (Exportar arquivo fatiado da placa), que pede a pasta e salva.
+        if (studio_destino() == "exportar") {
+            Plater* plater = m_plater;
+            EndModal(wxID_CANCEL);
+            wxGetApp().CallAfter([plater]() { plater->export_gcode_3mf(); });
+            return;
+        }
         on_send_print();
         return;
     }
@@ -3614,22 +3626,50 @@ void SelectMachineDialog::navigate_to_timelapse_page()
 // Farm" com ele escolhido, para marcar as impressoras.
 void SelectMachineDialog::studio_montar_destinos(const std::string& serie)
 {
-    // O combo começa com as duas opções fixas e ganha os lotes abertos quando o portal responder.
+    // O combo começa com as opções fixas e ganha os lotes abertos quando o portal responder.
     m_destinos_de = serie;
-    m_destinos    = {"agora", "fila"};
-    m_combo_destino->Clear();
-    m_combo_destino->Append(wxString::FromUTF8("Imprimir agora nesta impressora"));
-    m_combo_destino->Append(wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)"));
+    m_lotes_da_farm.clear();
+    studio_preencher_destinos();
     m_combo_destino->SetSelection(0);
     wxWeakRef<SelectMachineDialog> eu(this);
     wxGetApp().studio_lotes_da_farm([eu, serie](std::vector<std::pair<std::string, std::string>> lotes) {
         if (!eu || eu->m_destinos_de != serie)
             return;
-        for (const auto& l : lotes) {
-            eu->m_destinos.push_back(l.first);
-            eu->m_combo_destino->Append(wxString::FromUTF8("Juntar ao lote: ") + wxString::FromUTF8(l.second));
-        }
+        eu->m_lotes_da_farm = std::move(lotes);
+        eu->studio_preencher_destinos();
     });
+}
+
+// Hugo, 03/12/2026: "Trazer a opção de enviar para impressão, enviar para separação, gerar gcode.3mf". O combo é
+// refeito inteiro quando os lotes chegam, para o "Exportar" ficar sempre por último; a escolha feita é mantida.
+void SelectMachineDialog::studio_preencher_destinos()
+{
+    const std::string antes = studio_destino();
+    m_destinos = {"agora", "separacao", "fila"};
+    std::vector<wxString> rotulos = {
+        wxString::FromUTF8("Imprimir agora nesta impressora"),
+        wxString::FromUTF8("Mandar para a Fila (separação) - a Fila escolhe a impressora livre do modelo"),
+        wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)")};
+    for (const auto& l : m_lotes_da_farm) {
+        m_destinos.push_back(l.first);
+        rotulos.push_back(wxString::FromUTF8("Juntar ao lote: ") + wxString::FromUTF8(l.second));
+    }
+    m_destinos.push_back("exportar");
+    rotulos.push_back(wxString::FromUTF8("Exportar .gcode.3mf (salvar no computador)"));
+    m_combo_destino->Clear();
+    int sel = 0;
+    for (size_t k = 0; k < rotulos.size(); ++k) {
+        m_combo_destino->Append(rotulos[k]);
+        if (!antes.empty() && m_destinos[k] == antes)
+            sel = (int) k;
+    }
+    m_combo_destino->SetSelection(sel);
+}
+
+std::string SelectMachineDialog::studio_destino() const
+{
+    const int sel = m_combo_destino ? m_combo_destino->GetSelection() : -1;
+    return (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string("agora");
 }
 
 void SelectMachineDialog::studio_mandar_para_varias()
@@ -3748,10 +3788,7 @@ void SelectMachineDialog::on_send_print()
             opcoes["nivelar_mesa"] = m_checkbox_list["bed_leveling"]->getValue() == "on" ? "1" : "0";
             opcoes["calibrar_fluxo"] = m_checkbox_list["flow_cali"]->getValue() == "on" ? "1" : "0";
             opcoes["ams_mapping"] = ams_mapping_array;
-            {
-                const int sel = m_combo_destino ? m_combo_destino->GetSelection() : -1;
-                opcoes["destino"] = (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : "agora";
-            }
+            opcoes["destino"] = studio_destino();
             const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
             wxString msg_farm = wxString::FromUTF8("Mandando para a Farm pelo portal dos Mochileiros...");
             m_status_bar->update_status(msg_farm, m_export_3mf_cancel, 40, true);
@@ -4930,8 +4967,19 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         studio_montar_destinos(obj_->get_dev_id());
     if (!obj_->studio_codigo.empty()) {
         // Pôr na fila ou num lote não precisa da impressora livre agora: a Fila manda quando ela estiver.
-        const int sel_destino = m_combo_destino ? m_combo_destino->GetSelection() : 0;
-        const bool agora = sel_destino <= 0 || sel_destino >= (int) m_destinos.size() || m_destinos[sel_destino] == "agora";
+        const std::string destino = studio_destino();
+        const bool agora = destino == "agora";
+        // Esta janela só abre com perfil Bambu: o G-code dela não serve para uma Anycubic ou uma do servidor da farm
+        // (bico batendo na mesa). Nessas, só a separação (a Fila acha a do modelo certo), o lote ou o exportar.
+        if (!obj_->studio_e_bambu() && (destino == "agora" || destino == "fila")) {
+            show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
+            m_pre_print_checker.add(PrintDialogStatus::PrintStatusUnsupportedPrinter,
+                wxString::FromUTF8("A placa foi fatiada com um perfil da Bambu e esta impressora é ") +
+                    wxString::FromUTF8(obj_->printer_type.empty() ? "de outra marca" : obj_->printer_type) +
+                    wxString::FromUTF8(". Fatie com o perfil dela ou escolha Mandar para a Fila (separação)."),
+                "", "");
+            return;
+        }
         if (!agora)
             show_status(PrintDialogStatus::PrintStatusReadyToGo);
         else if (!obj_->is_online())
