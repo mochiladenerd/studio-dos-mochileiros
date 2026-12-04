@@ -3,6 +3,7 @@
 #include "IPrinterAgent.hpp"
 #include "Widgets/Label.hpp"
 #include "Widgets/Button.hpp"
+#include "Widgets/ComboBox.hpp"
 #include "Widgets/StepCtrl.hpp"
 #include "Widgets/SideTools.hpp"
 #include "Widgets/WebView.hpp"
@@ -1467,6 +1468,11 @@ StatusBasePanel::StatusBasePanel(wxWindow *parent, wxWindowID id, const wxPoint 
 
 StatusBasePanel::~StatusBasePanel()
 {
+    if (m_studio_timer) {
+        m_studio_timer->Stop();
+        delete m_studio_timer;
+        m_studio_timer = nullptr;
+    }
     delete m_media_play_ctrl;
 
     if (m_custom_camera_view) {
@@ -1599,6 +1605,31 @@ wxBoxSizer *StatusBasePanel::create_monitoring_page()
     bSizer_monitoring_title->Add(m_bitmap_vcamera_img, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(5));
     bSizer_monitoring_title->Add(m_setting_button, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(5));
 
+    // Studio dos Mochileiros: escolha da câmera e ligar/desligar das imagens do portal (só nas impressoras da Farm)
+    m_studio_qual = new ComboBox(m_panel_monitoring_title, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(190), -1),
+                                 0, nullptr, wxCB_READONLY);
+    m_studio_qual->Append(wxString::FromUTF8("Câmera da impressora"));
+    m_studio_qual->Append(wxString::FromUTF8("Câmera extra"));
+    m_studio_qual->SetSelection(0);
+    m_studio_qual->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) {
+        m_studio_quadro = wxBitmap();
+        m_studio_recado = wxString::FromUTF8("Buscando a imagem...");
+        if (m_studio_camera) m_studio_camera->Refresh();
+    });
+    m_studio_ligar = new Button(m_panel_monitoring_title, wxString::FromUTF8("Parar"));
+    m_studio_ligar->SetStyle(ButtonStyle::Regular, ButtonType::Window);
+    m_studio_ligar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        m_studio_ligada = !m_studio_ligada;
+        m_studio_ligar->SetLabel(wxString::FromUTF8(m_studio_ligada ? "Parar" : "Ver ao vivo"));
+        m_studio_recado = m_studio_ligada ? wxString::FromUTF8("Buscando a imagem...") : wxString::FromUTF8("Imagem parada");
+        m_panel_monitoring_title->Layout();
+        if (m_studio_camera) m_studio_camera->Refresh();
+    });
+    m_studio_qual->Hide();
+    m_studio_ligar->Hide();
+    bSizer_monitoring_title->Add(m_studio_qual, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(5));
+    bSizer_monitoring_title->Add(m_studio_ligar, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(5));
+
     bSizer_monitoring_title->Add(FromDIP(13), 0, 0);
 
     m_panel_monitoring_title->SetSizer(bSizer_monitoring_title);
@@ -1620,8 +1651,36 @@ wxBoxSizer *StatusBasePanel::create_monitoring_page()
     m_media_play_ctrl->SetWebMediaController(m_web_media_controller.get());
     m_custom_camera_view->Hide();
 
+    m_studio_camera = new wxPanel(this, wxID_ANY);
+    m_studio_camera->SetMinSize(wxSize(PAGE_MIN_WIDTH, FromDIP(288)));
+    m_studio_camera->SetBackgroundColour(*wxBLACK);
+    m_studio_camera->SetBackgroundStyle(wxBG_STYLE_PAINT);
+    m_studio_camera->Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
+        wxAutoBufferedPaintDC dc(m_studio_camera);
+        const wxSize tam = m_studio_camera->GetClientSize();
+        dc.SetBackground(*wxBLACK_BRUSH);
+        dc.Clear();
+        if (m_studio_quadro.IsOk() && tam.x > 0 && tam.y > 0) {
+            // cabe inteira, sem deformar
+            const double esc = std::min(double(tam.x) / m_studio_quadro.GetWidth(), double(tam.y) / m_studio_quadro.GetHeight());
+            const int w = std::max(1, int(m_studio_quadro.GetWidth() * esc)), h = std::max(1, int(m_studio_quadro.GetHeight() * esc));
+            wxImage img = m_studio_quadro.ConvertToImage().Scale(w, h, wxIMAGE_QUALITY_BILINEAR);
+            dc.DrawBitmap(wxBitmap(img), (tam.x - w) / 2, (tam.y - h) / 2);
+        } else {
+            dc.SetTextForeground(wxColour(220, 220, 220));
+            dc.SetFont(Label::Body_14);
+            const wxSize t = dc.GetTextExtent(m_studio_recado);
+            dc.DrawText(m_studio_recado, (tam.x - t.x) / 2, (tam.y - t.y) / 2);
+        }
+    });
+    m_studio_camera->Bind(wxEVT_SIZE, [this](wxSizeEvent& e) { m_studio_camera->Refresh(); e.Skip(); });
+    m_studio_camera->Hide();
+    m_studio_timer = new wxTimer(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { studio_pedir_quadro(); }, m_studio_timer->GetId());
+
     sizer->Add(m_media_ctrl, 1, wxEXPAND | wxALL, 0);
     sizer->Add(m_custom_camera_view, 1, wxEXPAND | wxALL, 0);
+    sizer->Add(m_studio_camera, 1, wxEXPAND | wxALL, 0);
     sizer->Add(m_media_play_ctrl, 0, wxEXPAND | wxALL, 0);
 //    media_ctrl_panel->SetSizer(bSizer_monitoring);
 //    media_ctrl_panel->Layout();
@@ -1662,6 +1721,73 @@ void StatusBasePanel::show_custom_camera(const std::string& url)
     m_media_ctrl->Show(!show);
     m_media_play_ctrl->Show(!show);
     Layout();
+}
+
+void StatusBasePanel::studio_camera_da_farm(const std::string& serie)
+{
+    const bool farm = !serie.empty();
+    if (farm != (m_studio_camera && m_studio_camera->IsShown())) {
+        if (farm) {
+            m_media_play_ctrl->StopPlayback();
+            m_media_ctrl->Hide();
+            m_custom_camera_view->Hide();
+            m_media_play_ctrl->Hide();
+            m_setting_button->Hide();
+            m_camera_switch_button->Hide();
+            m_studio_timer->Start(300);
+        } else {
+            m_studio_timer->Stop();
+            m_media_ctrl->Show();
+            m_media_play_ctrl->Show();
+            m_setting_button->Show();
+            m_camera_switch_button->Show(m_custom_camera_applied);
+        }
+        m_studio_camera->Show(farm);
+        m_studio_qual->Show(farm);
+        m_studio_ligar->Show(farm);
+        m_panel_monitoring_title->Layout();
+        Layout();
+    }
+    if (serie != m_studio_serie) {
+        m_studio_serie  = serie;
+        m_studio_quadro = wxBitmap();
+        m_studio_recado = wxString::FromUTF8("Buscando a imagem...");
+        m_studio_camera->Refresh();
+    }
+}
+
+void StatusBasePanel::studio_pedir_quadro()
+{
+    // Só com a aba à vista, ligada e um pedido por vez (a imagem seguinte sai quando a anterior chega).
+    if (m_studio_pedindo || !m_studio_ligada || m_studio_serie.empty() || !m_studio_camera || !m_studio_camera->IsShownOnScreen())
+        return;
+    m_studio_pedindo = true;
+    const std::string serie = m_studio_serie;
+    const std::string qual  = m_studio_qual->GetSelection() == 1 ? "extra" : "impressora";
+    wxWeakRef<StatusBasePanel> eu(this);
+    wxGetApp().studio_camera_da_farm(serie, qual, [eu, serie, qual](unsigned status, std::string bytes) {
+        if (!eu)
+            return;
+        eu->m_studio_pedindo = false;
+        // Trocou de impressora ou de câmera no meio: esta imagem já não serve.
+        if (serie != eu->m_studio_serie || qual != (eu->m_studio_qual->GetSelection() == 1 ? "extra" : "impressora"))
+            return;
+        wxImage img;
+        if (status == 200 && !bytes.empty()) {
+            wxMemoryInputStream entrada(bytes.data(), bytes.size());
+            img.LoadFile(entrada, wxBITMAP_TYPE_JPEG);
+        }
+        if (img.IsOk()) {
+            eu->m_studio_quadro = wxBitmap(img);
+        } else {
+            eu->m_studio_quadro = wxBitmap();
+            eu->m_studio_recado = status == 404 ? wxString::FromUTF8("Sem imagem desta câmera")
+                                : status == 0   ? wxString::FromUTF8("Sem conexão com o portal agora")
+                                : status == 401 ? wxString::FromUTF8("Entre de novo com a conta dos Mochileiros")
+                                                : wxString::FromUTF8("A câmera não respondeu agora");
+        }
+        eu->m_studio_camera->Refresh();
+    });
 }
 
 void StatusBasePanel::on_camera_switch_toggled(wxMouseEvent& event)
@@ -2422,6 +2548,11 @@ void StatusBasePanel::on_ams_rack_switch(wxCommandEvent &e)
 void StatusPanel::update_camera_state(MachineObject* obj)
 {
     if (!obj) return;
+
+    // Studio dos Mochileiros: impressora da Farm mostra as imagens do portal no lugar do player da Bambu.
+    studio_camera_da_farm(obj->studio_codigo.empty() ? std::string() : obj->get_dev_id());
+    if (!obj->studio_codigo.empty())
+        return;
 
     auto agent = wxGetApp().getAgent();
     const auto camera_mode = agent ? agent->get_camera_stream_mode() : CameraStreamMode::none;

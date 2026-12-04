@@ -949,6 +949,10 @@ void SelectMachinePopup::OnLeftUp(wxMouseEvent &event)
         mouse_pos.y < (wxscroll_win_pos.y + m_scrolledWindow->GetSize().y)) {
 
         for (MachinePanel* p : m_user_list_machine_panel) {
+            // Studio dos Mochileiros (1.12.01): painel escondido (sobrou de uma lista maior ou fora da busca) guarda a
+            // última posição e também recebia o clique, escolhendo outra impressora no lugar da clicada.
+            if (!p->mPanel->IsShown())
+                continue;
             auto p_rect = p->mPanel->ClientToScreen(wxPoint(0, 0));
             if (mouse_pos.x > p_rect.x && mouse_pos.y > p_rect.y && mouse_pos.x < (p_rect.x + p->mPanel->GetSize().x) && mouse_pos.y < (p_rect.y + p->mPanel->GetSize().y)) {
                 wxMouseEvent event(wxEVT_LEFT_UP);
@@ -960,6 +964,8 @@ void SelectMachinePopup::OnLeftUp(wxMouseEvent &event)
         }
 
         for (MachinePanel* p : m_other_list_machine_panel) {
+            if (!p->mPanel->IsShown())
+                continue;
             auto p_rect = p->mPanel->ClientToScreen(wxPoint(0, 0));
             if (mouse_pos.x > p_rect.x && mouse_pos.y > p_rect.y && mouse_pos.x < (p_rect.x + p->mPanel->GetSize().x) && mouse_pos.y < (p_rect.y + p->mPanel->GetSize().y)) {
                 wxMouseEvent event(wxEVT_LEFT_UP);

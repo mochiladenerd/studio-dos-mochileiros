@@ -144,6 +144,15 @@ MachineInfoPanel::MachineInfoPanel(wxWindow* parent, wxWindowID id, const wxPoin
     m_ota_info_sizer->Add(m_ota_ver_sizer, 0, wxEXPAND, 0);
     m_ota_info_sizer->Add(m_ota_content_sizer2, 0,  wxEXPAND, 0);
 
+    // Studio dos Mochileiros: as partes da impressora da Farm (o que o portal manda em "mochila.modulos")
+    m_studio_partes = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Partes:"), wxDefaultPosition, wxDefaultSize, 0);
+    m_studio_partes->SetFont(Label::Head_14);
+    m_studio_partes_val = new wxStaticText(this, wxID_ANY, "-", wxDefaultPosition, wxDefaultSize, 0);
+    m_ota_info_sizer->Add(m_studio_partes, 0, wxALIGN_RIGHT | wxALL, FromDIP(5));
+    m_ota_info_sizer->Add(m_studio_partes_val, 0, wxALL | wxEXPAND, FromDIP(5));
+    m_studio_partes->Hide();
+    m_studio_partes_val->Hide();
+
     m_ota_content_sizer->Add(m_ota_info_sizer, 0, wxEXPAND, 0);
 
     m_ota_content_sizer->Add(0, 0, 1, wxEXPAND, 0);
@@ -671,6 +680,25 @@ void MachineInfoPanel::update(MachineObject* obj)
             wxString result_text = obj->get_upgrade_result_str(obj->upgrade_err_code);
             m_upgrade_progress->SetValue(upgrade_percent);
             m_staticText_upgrading_percent->SetLabelText(wxString::Format("%d%%", upgrade_percent));
+        }
+
+        // Studio dos Mochileiros: impressora da Farm. A versão é a do firmware dito pelo portal (sem "mais recente":
+        // o Studio não sabe qual é a última) e as partes vêm numa linha cada.
+        const bool farm = !obj->studio_codigo.empty();
+        if (farm) {
+            m_staticText_ver_val->SetLabelText(wxString::FromUTF8(obj->studio_firmware.empty() ? "-" : obj->studio_firmware));
+            m_ota_new_version_img->Hide();
+            m_staticText_beta_version->Hide();
+            wxString partes;
+            for (const auto& m : obj->studio_modulos) {
+                std::string linha = m.nome + (m.versao.empty() ? "" : ": " + m.versao) + (m.serie.empty() ? "" : " (série " + m.serie + ")");
+                partes += (partes.empty() ? "" : "\n") + wxString::FromUTF8(linha);
+            }
+            m_studio_partes_val->SetLabelText(partes.empty() ? wxString("-") : partes);
+        }
+        if (m_studio_partes->IsShown() != farm) {
+            m_studio_partes->Show(farm);
+            m_studio_partes_val->Show(farm);
         }
 
         wxString model_id_text = obj->get_printer_type_display_str();

@@ -66,6 +66,7 @@
 #include "StagedBuild.hpp"
 
 class StepIndicator;
+class ComboBox;
 
 #define COMMAND_TIMEOUT         5
 
@@ -491,6 +492,16 @@ protected:
     wxWebView *     m_custom_camera_view{nullptr};
     std::unique_ptr<WebMediaController> m_web_media_controller;
     bool            m_custom_camera_applied{false};
+    wxPanel*        m_studio_camera{nullptr};      // Studio dos Mochileiros: a imagem do portal
+    ComboBox*       m_studio_qual{nullptr};
+    Button*         m_studio_ligar{nullptr};
+    wxTimer*        m_studio_timer{nullptr};
+    wxBitmap        m_studio_quadro;
+    wxString        m_studio_recado;
+    std::string     m_studio_serie;
+    bool            m_studio_pedindo{false};
+    bool            m_studio_ligada{true};
+    void            studio_pedir_quadro();
 
     wxSimplebook*   m_extruder_book;
     std::vector<ExtruderImage *> m_extruderImage;
@@ -643,6 +654,10 @@ public:
     MediaPlayCtrl* get_media_play_ctrl() {return m_media_play_ctrl;};
     void apply_custom_camera_source(const std::string& url);
     void sync_custom_camera_source(const std::string& url);
+    // Studio dos Mochileiros (1.12.01): impressora da Farm. A câmera da Bambu precisa do plugin de rede dela, que o
+    // Studio não tem; no lugar do player entram as imagens do portal (camera.jpg), trocadas a cada ~300 ms enquanto a
+    // aba está visível, com a escolha entre a câmera da impressora e a câmera extra. `serie` vazia volta ao player.
+    void studio_camera_da_farm(const std::string& serie);
 
     void jump_to_Rack();
 

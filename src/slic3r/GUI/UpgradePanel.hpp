@@ -100,6 +100,8 @@ protected:
     wxStaticText *  m_staticText_ver;
     wxStaticText *  m_staticText_ver_val;
     wxStaticText *  m_staticText_beta_version;
+    wxStaticText *  m_studio_partes{nullptr};       // Studio dos Mochileiros: partes da impressora da Farm
+    wxStaticText *  m_studio_partes_val{nullptr};
     wxStaticLine *  m_staticline;
     wxStaticBitmap *m_ams_img;
     AmsPanel*       m_ahb_panel;

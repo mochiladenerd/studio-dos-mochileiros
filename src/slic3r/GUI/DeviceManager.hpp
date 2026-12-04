@@ -284,6 +284,12 @@ public:
     std::string studio_marca;
     std::string studio_camera_url;
     bool        studio_e_bambu() const { return studio_marca.empty() || studio_marca == "bambu"; }
+    // 1.12.01: o que o portal manda em "mochila" no /estado (a Farm não passa pelo get_version da Bambu): firmware,
+    // partes da impressora e o modelo por extenso, mostrados na aba Dispositivo no lugar de "Desconhecido".
+    struct StudioModulo { std::string nome, versao, serie; };
+    std::string studio_modelo;
+    std::string studio_firmware;
+    std::vector<StudioModulo> studio_modulos;
 
     std::string bind_user_name;
     std::string bind_user_id;

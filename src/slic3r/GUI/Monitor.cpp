@@ -403,6 +403,9 @@ void MonitorPanel::update_all()
     // Studio dos Mochileiros: impressora da Farm recebe o estado pelo portal (sem o plugin da Bambu).
     if (obj && !obj->studio_codigo.empty())
         wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+    // e as imagens da câmera pelo portal, no lugar do player da Bambu (que precisa do plugin de rede dela)
+    if (m_status_info_panel)
+        m_status_info_panel->studio_camera_da_farm(obj && !obj->studio_codigo.empty() ? obj->get_dev_id() : std::string());
     if (m_studio_cameras && m_studio_cameras->IsShown() != (obj && !obj->studio_codigo.empty())) {
         m_studio_cameras->Show(obj && !obj->studio_codigo.empty());
         m_studio_cameras->GetParent()->Layout();
@@ -445,7 +448,8 @@ void MonitorPanel::update_all()
     if (current_page == m_status_info_panel) {
         if (m_status_info_panel->IsShown()) {
             m_status_info_panel->obj = obj;
-            m_status_info_panel->m_media_play_ctrl->SetMachineObject(obj);
+            // Studio dos Mochileiros: o player da Bambu fica sem impressora na da Farm (a imagem vem do portal)
+            m_status_info_panel->m_media_play_ctrl->SetMachineObject(obj->studio_codigo.empty() ? obj : nullptr);
             m_status_info_panel->update(obj);
         }
     } else if (current_page == m_upgrade_panel) {
