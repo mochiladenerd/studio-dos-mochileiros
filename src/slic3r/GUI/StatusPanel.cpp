@@ -1,4 +1,7 @@
 #include "StatusPanel.hpp"
+#include <wx/dcbuffer.h>
+#include <wx/mstream.h>
+#include <wx/weakref.h>
 #include "I18N.hpp"
 #include "IPrinterAgent.hpp"
 #include "Widgets/Label.hpp"
