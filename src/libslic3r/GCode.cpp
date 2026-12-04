@@ -4344,9 +4344,20 @@ void GCode::_do_export(Print& print, GCodeOutputStream &file, ThumbnailsGenerato
 
     file.write_format("; HEADER_BLOCK_END\n\n");
     }
-    // Studio dos Mochileiros: com que Ajuste do Nerd a peça foi fatiada (só o nome; os valores ficam no portal)
-    if (const std::string ajuste = studio_ajuste_ativo(); !ajuste.empty())
-        file.write_format("; Studio dos Mochileiros - Ajuste do Nerd: %s\n\n", ajuste.c_str());
+    // Studio dos Mochileiros: com que Ajustes do Nerd a peça foi fatiada (só os nomes; os valores ficam no portal).
+    // Vários ligados vêm um por linha, do que vence ao que perde (ordem de prioridade).
+    if (const std::string ajuste = studio_ajuste_ativo(); !ajuste.empty()) {
+        std::vector<std::string> nomes;
+        boost::split(nomes, ajuste, boost::is_any_of("\n"));
+        if (nomes.size() == 1) {
+            file.write_format("; Studio dos Mochileiros - Ajuste do Nerd: %s\n\n", ajuste.c_str());
+        } else {
+            file.write_format("; Studio dos Mochileiros - Ajustes do Nerd (ordem de prioridade):\n");
+            for (size_t i = 0; i < nomes.size(); ++i)
+                file.write_format(";   %d. %s\n", int(i + 1), nomes[i].c_str());
+            file.write_format("\n");
+        }
+    }
 
       // BBS: write global config at the beginning of gcode file because printer
       // need these config information

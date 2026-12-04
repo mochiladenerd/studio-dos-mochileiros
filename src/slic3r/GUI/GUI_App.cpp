@@ -5653,10 +5653,13 @@ std::string GUI_App::handle_web_request(std::string cmd)
                 if (id.has_value()) this->studio_ajuste_ativar(id.value());
             }
             else if (command_str.compare("studio_ajuste_desligar") == 0) {
-                this->studio_ajuste_desligar();
+                boost::optional<int> id = root.get_optional<int>("id");
+                if (id.has_value() && id.value() > 0) this->studio_ajuste_desligar_um(id.value());
+                else this->studio_ajuste_desligar();
             }
             else if (command_str.compare("studio_ajuste_enviar") == 0) {
-                this->studio_ajuste_enviar();
+                boost::optional<int> id = root.get_optional<int>("id");
+                this->studio_ajuste_enviar(id.has_value() ? id.value() : 0);
             }
             else if (command_str.compare("studio_ajuste_estado") == 0) {
                 this->studio_ajuste_estado();
@@ -6688,34 +6691,103 @@ void GUI_App::studio_estado_da_farm(const std::string& serie)
 {
     // Sem o plugin de rede da Bambu o "push_status" da impressora nunca chega e a aba fica em "Conectando...".
     // O portal lê o estado pela ponte da Farm e devolve no mesmo formato; parse_json faz o resto (temperaturas,
-    // progresso, AMS). Só enquanto a aba está aberta, porque é ela que chama.
+    // progresso, camada, AMS). A aba Dispositivo chama a cada segundo e a janela de envio também (a AMS para o
+    // mapeamento de filamento); aqui sai no máximo um pedido a cada 3 s por impressora.
+    // 1.12.01: o "pedindo" era um só e, se a resposta não voltasse, a impressora parava de ser pedida (Hugo viu o /estado
+    // da Kiko só 3 vezes). Agora é por série e vence em 25 s (a espera máxima do pedido é 20 s).
+    if (serie.empty())
+        return;
     const auto agora = std::chrono::steady_clock::now();
-    if (serie.empty() || m_studio_estado_pedindo || agora - m_studio_estado_ultimo < std::chrono::seconds(3))
+    if (auto p = m_studio_estado_pedindo.find(serie); p != m_studio_estado_pedindo.end() && agora - p->second < std::chrono::seconds(25))
+        return;
+    if (auto u = m_studio_estado_ultimo.find(serie); u != m_studio_estado_ultimo.end() && agora - u->second < std::chrono::seconds(3))
         return;
     auto nuvem = studio_nuvem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
     if (!nuvem || token.empty())
         return;
-    m_studio_estado_pedindo = true;
-    m_studio_estado_ultimo  = agora;
+    m_studio_estado_pedindo[serie] = agora;
+    m_studio_estado_ultimo[serie]  = agora;
     Http::get(nuvem->get_cloud_service_host() + "/api/v1/printers/" + serie + "/estado")
         .header("Authorization", "Bearer " + token)
         .timeout_connect(5)
         .timeout_max(20)
         .on_complete([this, serie](std::string body, unsigned) {
             CallAfter([this, serie, body]() {
-                m_studio_estado_pedindo = false;
+                m_studio_estado_pedindo.erase(serie);
                 if (is_closing() || !m_device_manager)
                     return;
-                MachineObject* obj = m_device_manager->get_selected_machine();
-                if (!obj || obj->get_dev_id() != serie || body.find("\"print\"") == std::string::npos)
+                MachineObject* obj = m_device_manager->get_my_machine(serie);
+                if (!obj || obj->studio_codigo.empty())
                     return;
-                obj->parse_json("cloud", body);
-                sidebar().load_ams_list(obj);
+                json j;
+                try { j = json::parse(body); } catch (...) { return; }
+                if (!j.is_object() || !j.contains("print") || !j["print"].is_object())
+                    return;
+                // "mochila": o que a Bambu daria pelo get_version (firmware, partes) e o modelo por extenso.
+                if (j.contains("mochila") && j["mochila"].is_object()) {
+                    const json& m = j["mochila"];
+                    auto texto = [&m](const char* k) { return m.contains(k) && m[k].is_string() ? m[k].get<std::string>() : std::string(); };
+                    if (!texto("modelo").empty()) obj->studio_modelo = texto("modelo");
+                    obj->studio_firmware = texto("firmware");
+                    obj->studio_modulos.clear();
+                    if (m.contains("modulos") && m["modulos"].is_array())
+                        for (const auto& x : m["modulos"]) {
+                            if (!x.is_object()) continue;
+                            auto t = [&x](const char* k) { return x.contains(k) && x[k].is_string() ? x[k].get<std::string>() : std::string(); };
+                            obj->studio_modulos.push_back({t("nome"), t("versao"), t("serie")});
+                        }
+                }
+                // A aba Dispositivo só desenha com a versão do firmware conhecida (is_info_ready olha o module_vers, que a
+                // Bambu preenche pelo get_version). Sem o "mochila" fica "-", e a aba sai do "_ / _" do mesmo jeito.
+                DevFirmwareVersionInfo ota;
+                ota.name         = "ota";
+                ota.product_name = wxString::FromUTF8(obj->studio_modelo);
+                ota.sn           = serie;
+                ota.sw_ver       = obj->studio_firmware.empty() ? "-" : obj->studio_firmware;
+                obj->module_vers["ota"] = ota;
+                // A ponte da Farm manda o perfil do filamento da bandeja em "filament_id" (GFL99...), e o Orca só lê o
+                // tipo da bandeja com "tray_info_idx": sem ele a bandeja fica sem tipo, o mapeamento não acha nenhuma e o
+                // filamento ganha o "!" vermelho. Copia um no outro antes de entregar.
+                auto bandeja = [](json& t) {
+                    if (t.is_object() && !t.contains("tray_info_idx") && t.contains("filament_id") && t["filament_id"].is_string())
+                        t["tray_info_idx"] = t["filament_id"];
+                };
+                json& imp = j["print"];
+                if (imp.contains("ams") && imp["ams"].is_object() && imp["ams"].contains("ams") && imp["ams"]["ams"].is_array())
+                    for (auto& u : imp["ams"]["ams"])
+                        if (u.is_object() && u.contains("tray") && u["tray"].is_array())
+                            for (auto& t : u["tray"]) bandeja(t);
+                if (imp.contains("vt_tray")) bandeja(imp["vt_tray"]);
+                obj->parse_json("cloud", j.dump());
+                if (m_device_manager->get_selected_machine() == obj)
+                    sidebar().load_ams_list(obj);
             });
         })
-        .on_error([this](std::string, std::string, unsigned) {
-            CallAfter([this]() { m_studio_estado_pedindo = false; });
+        .on_error([this, serie](std::string, std::string, unsigned) {
+            CallAfter([this, serie]() { m_studio_estado_pedindo.erase(serie); });
+        })
+        .perform();
+}
+
+void GUI_App::studio_camera_da_farm(const std::string& serie, const std::string& qual,
+                                    std::function<void(unsigned, std::string)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty() || serie.empty()) {
+        fim(0, std::string());
+        return;
+    }
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/printers/" + serie + "/camera.jpg?qual=" + qual)
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(5)
+        .timeout_max(10)
+        .on_complete([this, fim](std::string body, unsigned status) {
+            CallAfter([fim, body, status]() { fim(status ? status : 200, body); });
+        })
+        .on_error([this, fim](std::string, std::string, unsigned status) {
+            CallAfter([fim, status]() { fim(status, std::string()); });
         })
         .perform();
 }
@@ -6731,11 +6803,18 @@ void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std:
         .timeout_connect(5)
         .timeout_max(15)
         .on_complete([this, fim](std::string body, unsigned) {
+            // O id pode vir número ou texto; um lote estranho não derruba os outros.
             std::vector<std::pair<std::string, std::string>> lotes;
             try {
-                for (const auto& l : json::parse(body).at("data"))
-                    lotes.emplace_back(std::to_string(l.value("id", 0)), l.value("nome", std::string()));
+                for (const auto& l : json::parse(body).value("data", json::array())) {
+                    if (!l.is_object() || !l.contains("id")) continue;
+                    std::string id = l["id"].is_number() ? std::to_string(l["id"].get<long long>())
+                                                         : (l["id"].is_string() ? l["id"].get<std::string>() : std::string());
+                    std::string nome = l.contains("nome") && l["nome"].is_string() ? l["nome"].get<std::string>() : "Lote " + id;
+                    if (!id.empty() && id != "0") lotes.emplace_back(id, nome);
+                }
             } catch (...) {}
+            BOOST_LOG_TRIVIAL(info) << "Studio: lotes da Farm = " << lotes.size();
             CallAfter([fim, lotes]() { fim(lotes); });
         })
         .perform();
@@ -6857,7 +6936,7 @@ void GUI_App::studio_padrao_do_imprimir()
 }
 
 void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
-                                       std::function<void(bool, std::string, std::string)> fim)
+                                       std::function<void(bool, std::string, std::string)> fim, const std::string& destino)
 {
     auto nuvem = studio_nuvem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
@@ -6865,13 +6944,15 @@ void GUI_App::studio_subir_para_a_farm(const std::string& caminho_3mf, int placa
         fim(false, "Entre com a conta dos Mochileiros para mandar para a Farm.", "");
         return;
     }
-    Http::post(nuvem->get_cloud_service_host() + "/api/v1/farm/arquivos")
-        .header("Authorization", "Bearer " + token)
+    auto http = Http::post(nuvem->get_cloud_service_host() + "/api/v1/farm/arquivos");
+    http.header("Authorization", "Bearer " + token)
         .timeout_connect(10)
         .timeout_max(180)
         .form_add("placa", std::to_string(placa))
-        .form_add("nome", nome)
-        .form_add_file("arquivo", boost::filesystem::path(caminho_3mf), (nome.empty() ? "placa" : nome) + ".3mf")
+        .form_add("nome", nome);
+    if (!destino.empty())
+        http.form_add("destino", destino);   // "novo_lote": o portal abre a tela de lote novo com o arquivo
+    http.form_add_file("arquivo", boost::filesystem::path(caminho_3mf), (nome.empty() ? "placa" : nome) + ".3mf")
         .on_complete([this, fim](std::string body, unsigned) {
             std::string url;
             try { url = json::parse(body).value("url", std::string()); } catch (...) {}
@@ -6896,78 +6977,184 @@ static void studio_para_a_pagina_inicial(const std::string& js)
     });
 }
 
+static std::string studio_nome_com_versao(const GUI_App::StudioAjuste& a)
+{
+    return a.nome + (a.versao ? " (v" + std::to_string(a.versao) + ")" : "");
+}
+
+void GUI_App::studio_painel_de_ajustes(wxWindow* painel, std::function<void()> redesenhar)
+{
+    m_studio_painel           = painel;
+    m_studio_painel_redesenhar = painel ? std::move(redesenhar) : std::function<void()>();
+}
+
+void GUI_App::studio_avisar_painel_de_ajustes()
+{
+    if (m_studio_painel && m_studio_painel_redesenhar)
+        m_studio_painel_redesenhar();
+}
+
+std::vector<GUI_App::StudioAjuste> GUI_App::studio_ajustes_ligados() const
+{
+    std::vector<StudioAjuste> v;
+    {
+        std::lock_guard<std::mutex> lock(m_studio_mutex);
+        v = m_studio_ajustes;
+    }
+    // O que vence primeiro: maior prioridade e, no empate, o ligado por último.
+    std::sort(v.begin(), v.end(), [](const StudioAjuste& a, const StudioAjuste& b) {
+        return a.prioridade != b.prioridade ? a.prioridade > b.prioridade : a.ligado_em > b.ligado_em;
+    });
+    return v;
+}
+
+std::map<std::string, GUI_App::StudioValorFinal> GUI_App::studio_valores_finais() const
+{
+    // Do que perde para o que vence: cada um passa por cima do anterior e guarda o valor que derrubou.
+    std::vector<StudioAjuste> ordem = studio_ajustes_ligados();
+    std::reverse(ordem.begin(), ordem.end());
+    std::map<std::string, StudioValorFinal> fim;
+    for (const auto& a : ordem)
+        for (const auto& kv : a.valores) {
+            auto it = fim.find(kv.first);
+            if (it == fim.end()) {
+                fim[kv.first] = StudioValorFinal{kv.second, a.id, {}};
+            } else {
+                it->second.perdedores.insert(it->second.perdedores.begin(), std::make_pair(it->second.ajuste, it->second.valor));
+                it->second.valor  = kv.second;
+                it->second.ajuste = a.id;
+            }
+        }
+    return fim;
+}
+
+std::vector<GUI_App::StudioAjusteDaLista> GUI_App::studio_lista_de_ajustes(bool* chegou, std::string* erro) const
+{
+    std::lock_guard<std::mutex> lock(m_studio_mutex);
+    if (chegou) *chegou = m_studio_lista_chegou;
+    if (erro) *erro = m_studio_lista_erro;
+    return m_studio_lista;
+}
+
 void GUI_App::studio_ajustes_listar()
 {
     auto nuvem = studio_nuvem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
     if (!nuvem || token.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(m_studio_mutex);
+            m_studio_lista.clear();
+            m_studio_lista_chegou = true;
+            m_studio_lista_erro   = "Entre com a sua conta dos Mochileiros para usar os Ajustes do Nerd.";
+        }
         studio_para_a_pagina_inicial(R"({"command":"studio_ajustes","entrou":false})");
+        studio_avisar_painel_de_ajustes();
         return;
-    }
-    int ativo = 0;
-    {
-        std::lock_guard<std::mutex> lock(m_studio_mutex);
-        ativo = m_studio_ajuste.id;
     }
     Http::get(nuvem->get_cloud_service_host() + "/api/v1/ajustes")
         .header("Authorization", "Bearer " + token)
         .timeout_connect(5)
         .timeout_max(20)
-        .on_complete([ativo](std::string body, unsigned) {
-            json j;
-            j["command"] = "studio_ajustes";
-            j["entrou"]  = true;
-            j["ativo"]   = ativo;
-            try { j["data"] = json::parse(body).value("data", json::array()); } catch (...) { j["data"] = json::array(); }
-            studio_para_a_pagina_inicial(j.dump());
+        .on_complete([this](std::string body, unsigned) {
+            json dados = json::array();
+            try { dados = json::parse(body).value("data", json::array()); } catch (...) {}
+            std::vector<StudioAjusteDaLista> lista;
+            for (const auto& a : dados) {
+                if (!a.is_object()) continue;
+                StudioAjusteDaLista i;
+                auto texto = [&a](const char* k) { return a.contains(k) && a[k].is_string() ? a[k].get<std::string>() : std::string(); };
+                auto inteiro = [&a](const char* k) { return a.contains(k) && a[k].is_number() ? (int) a[k].get<double>() : 0; };
+                auto sim = [&a](const char* k) { return a.contains(k) && (a[k].is_boolean() ? a[k].get<bool>() : (a[k].is_number() && a[k].get<double>() != 0)); };
+                i.id = inteiro("id"); i.nome = texto("nome"); i.descricao = texto("descricao");
+                i.vale_para = texto("vale_para"); i.muda = texto("muda"); i.versao = inteiro("versao");
+                i.prioridade = inteiro("prioridade"); i.combina = sim("combina"); i.testado = sim("testado"); i.rascunho = sim("rascunho");
+                if (i.id > 0) lista.push_back(std::move(i));
+            }
+            CallAfter([this, lista, dados]() {
+                json j;
+                j["command"] = "studio_ajustes";
+                j["entrou"]  = true;
+                j["data"]    = dados;
+                {
+                    std::lock_guard<std::mutex> lock(m_studio_mutex);
+                    m_studio_lista        = lista;
+                    m_studio_lista_chegou = true;
+                    m_studio_lista_erro.clear();
+                    // A prioridade e o marcador podem ter mudado no portal: valem para os já ligados também.
+                    for (auto& a : m_studio_ajustes)
+                        for (const auto& i : lista)
+                            if (i.id == a.id) { a.prioridade = i.prioridade; a.combina = i.combina; }
+                    json ativos = json::array();
+                    for (const auto& a : m_studio_ajustes) ativos.push_back(a.id);
+                    j["ativos"] = ativos;
+                    j["ativo"]  = m_studio_ajustes.empty() ? 0 : m_studio_ajustes.back().id;
+                }
+                studio_para_a_pagina_inicial(j.dump());
+                studio_avisar_painel_de_ajustes();
+            });
         })
-        .on_error([](std::string, std::string, unsigned status) {
-            json j;
-            j["command"] = "studio_ajustes";
-            j["entrou"]  = status != 401;
-            j["erro"]    = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
-            studio_para_a_pagina_inicial(j.dump());
+        .on_error([this](std::string, std::string, unsigned status) {
+            const std::string erro = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
+            CallAfter([this, status, erro]() {
+                {
+                    std::lock_guard<std::mutex> lock(m_studio_mutex);
+                    m_studio_lista_chegou = true;
+                    m_studio_lista_erro   = erro;
+                }
+                json j;
+                j["command"] = "studio_ajustes";
+                j["entrou"]  = status != 401;
+                j["erro"]    = erro;
+                studio_para_a_pagina_inicial(j.dump());
+                studio_avisar_painel_de_ajustes();
+            });
         })
         .perform();
 }
 
 void GUI_App::studio_ajuste_estado()
 {
+    // Para a página inicial: "id" é o de maior prioridade (as telas antigas leem só ele) e "ligados" traz todos.
+    const auto ligados = studio_ajustes_ligados();
     json j;
     j["command"] = "studio_ajuste_estado";
-    std::lock_guard<std::mutex> lock(m_studio_mutex);
-    j["id"]     = m_studio_ajuste.id;
-    j["nome"]   = m_studio_ajuste.nome;
-    j["versao"] = m_studio_ajuste.versao;
-    j["equipe"] = m_studio_ajuste.equipe;
+    j["id"]      = ligados.empty() ? 0 : ligados.front().id;
+    j["nome"]    = ligados.empty() ? std::string() : ligados.front().nome;
+    j["versao"]  = ligados.empty() ? 0 : ligados.front().versao;
+    j["equipe"]  = !ligados.empty() && ligados.front().equipe;
+    json lista = json::array();
+    for (const auto& a : ligados)
+        lista.push_back({{"id", a.id}, {"nome", a.nome}, {"versao", a.versao}, {"prioridade", a.prioridade}, {"combina", a.combina}});
+    j["ligados"] = lista;
     studio_para_a_pagina_inicial(j.dump());
 }
 
 std::vector<std::pair<std::string, wxString>> GUI_App::studio_campos_do_ajuste() const
 {
     std::vector<std::pair<std::string, wxString>> campos;
-    std::lock_guard<std::mutex> lock(m_studio_mutex);
-    if (m_studio_ajuste.id == 0 || m_studio_ajuste.equipe)
+    const auto ligados = studio_ajustes_ligados();
+    if (ligados.empty() || ligados.front().equipe)
         return campos;
-    const wxString motivo = wxString::FromUTF8("Este valor vem do Ajuste do Nerd \"" + m_studio_ajuste.nome +
-                                               "\" quando você fatia. Para mexer nele, desligue o ajuste na página inicial "
-                                               "(Ajustes do Nerd) ou no aviso da placa.");
-    for (const auto& kv : m_studio_ajuste.valores)
-        campos.emplace_back(kv.first, motivo);
+    std::map<int, std::string> nomes;
+    for (const auto& a : ligados) nomes[a.id] = a.nome;
+    for (const auto& kv : studio_valores_finais())
+        campos.emplace_back(kv.first, wxString::FromUTF8("Este valor vem do Ajuste do Nerd \"" + nomes[kv.second.ajuste] +
+                                                         "\" quando você fatia. Para mexer nele, desligue o ajuste na aba "
+                                                         "Ajuste do Nerd, na página inicial ou no aviso da placa."));
     return campos;
 }
 
-// Os valores do ajuste no perfil de processo em edição (só para a equipe): entram como alteração não salva, para
-// aparecerem nos campos. `voltar` devolve, nessas mesmas chaves, o valor do perfil salvo.
-static void studio_valores_no_perfil(const GUI_App::StudioAjuste& a, bool voltar)
+// Os valores dos ajustes no perfil de processo em edição (só para a equipe): entram como alteração não salva, para
+// aparecerem nos campos. `voltar` devolve, nessas chaves, o valor do perfil salvo.
+static void studio_valores_no_perfil(const std::map<std::string, std::string>& valores, bool voltar)
 {
     Tab* tab = wxGetApp().get_tab(Preset::TYPE_PRINT);
-    if (!tab || !wxGetApp().preset_bundle) return;
+    if (!tab || !wxGetApp().preset_bundle || valores.empty()) return;
     PresetCollection& col = wxGetApp().preset_bundle->prints;
     DynamicPrintConfig cfg = col.get_edited_preset().config;
     const DynamicPrintConfig& salvo = col.get_selected_preset().config;
     ConfigSubstitutionContext ctx(ForwardCompatibilitySubstitutionRule::Disable);
-    for (const auto& kv : a.valores) {
+    for (const auto& kv : valores) {
         if (!cfg.has(kv.first)) continue;
         try {
             if (voltar) {
@@ -6980,41 +7167,63 @@ static void studio_valores_no_perfil(const GUI_App::StudioAjuste& a, bool voltar
     tab->load_config(cfg);
 }
 
-void GUI_App::studio_ajuste_sinalizar(const StudioAjuste& antes)
+void GUI_App::studio_ajuste_sinalizar(const std::vector<StudioAjuste>& antes, const std::vector<std::string>& saiu)
 {
-    StudioAjuste agora;
-    {
-        std::lock_guard<std::mutex> lock(m_studio_mutex);
-        agora = m_studio_ajuste;
-    }
+    const auto ligados = studio_ajustes_ligados();
+    const auto finais  = studio_valores_finais();
     std::set<std::string> chaves;
-    for (const auto& kv : agora.valores) chaves.insert(kv.first);
-    studio_set_hidden_config_keys(agora.id ? chaves : std::set<std::string>());
-    studio_set_ajuste_ativo(agora.id ? agora.nome + (agora.versao ? " (v" + std::to_string(agora.versao) + ")" : "") : "");
+    for (const auto& kv : finais) chaves.insert(kv.first);
+    studio_set_hidden_config_keys(chaves);
+    // Para o comentário do G-code: um por linha, em ordem de prioridade.
+    std::string nomes_gcode, nomes_aviso;
+    for (const auto& a : ligados) {
+        nomes_gcode += (nomes_gcode.empty() ? "" : "\n") + studio_nome_com_versao(a) +
+                       (ligados.size() > 1 ? " - prioridade " + std::to_string(a.prioridade) : "");
+        nomes_aviso += (nomes_aviso.empty() ? "" : ", ") + a.nome;
+    }
+    studio_set_ajuste_ativo(nomes_gcode);
+    const bool equipe = !ligados.empty() && ligados.front().equipe;
 
-    // Aviso fixo na placa enquanto o ajuste estiver ligado, com o Desligar ao lado.
+    // Aviso fixo na placa enquanto houver ajuste ligado, com o Desligar ao lado.
     if (NotificationManager* nm = notification_manager()) {
-        if (agora.id) {
-            std::string texto = "Ajuste do Nerd ativo: " + agora.nome + ".";
-            texto += agora.equipe ? " Os valores estão nos campos do processo (equipe)." : " Ele entra em toda fatiada.";
-            nm->set_studio_ajuste_notification(texto, "Desligar", [](wxEvtHandler*) {
+        if (!ligados.empty()) {
+            std::string texto = (ligados.size() > 1 ? "Ajustes do Nerd ligados (ordem de prioridade): " : "Ajuste do Nerd ativo: ") +
+                                nomes_aviso + ".";
+            texto += equipe ? " Os valores estão nos campos do processo (equipe)." : " Entra em toda fatiada.";
+            nm->set_studio_ajuste_notification(texto, ligados.size() > 1 ? "Desligar todos" : "Desligar", [](wxEvtHandler*) {
                 wxGetApp().CallAfter([]() { wxGetApp().studio_ajuste_desligar(); });
                 return true;
             });
         } else {
             nm->set_studio_ajuste_notification("", "", nullptr);
         }
+        studio_aviso_do_painel.clear();
+        if (!saiu.empty()) {
+            std::string linha;
+            for (const auto& n : saiu) linha += (linha.empty() ? "" : ", ") + n;
+            studio_aviso_do_painel = (saiu.size() > 1 ? "Desligados porque não combinam com o que você ligou: " : "Desligado porque não combina com o que você ligou: ") + linha + ".";
+            nm->push_notification(NotificationType::CustomNotification, NotificationManager::NotificationLevel::RegularNotificationLevel,
+                                  (saiu.size() > 1 ? "Desligados porque não combinam com o que você ligou: " : "Desligado porque não combina com o que você ligou: ") + linha + ".");
+        }
     }
 
-    // Campos: a equipe recebe os valores no perfil; para os outros, o que o ajuste troca fica travado com o motivo.
-    if (antes.id && antes.equipe) studio_valores_no_perfil(antes, true);
-    if (agora.id && agora.equipe) studio_valores_no_perfil(agora, false);
+    // Campos: a equipe recebe os valores no perfil; para os outros, o que os ajustes trocam fica travado com o motivo.
+    std::map<std::string, std::string> valores_antes, valores_agora;
+    bool equipe_antes = false;
+    for (const auto& a : antes) {
+        equipe_antes = equipe_antes || a.equipe;
+        for (const auto& kv : a.valores) valores_antes[kv.first] = kv.second;
+    }
+    for (const auto& kv : finais) valores_agora[kv.first] = kv.second.valor;
+    if (equipe_antes) studio_valores_no_perfil(valores_antes, true);
+    if (equipe) studio_valores_no_perfil(valores_agora, false);
     if (Tab* tab = get_tab(Preset::TYPE_PRINT)) {
-        for (const auto& kv : antes.valores) tab->toggle_option(kv.first, true);
+        for (const auto& kv : valores_antes) tab->toggle_option(kv.first, true);
         tab->toggle_options();
     }
     if (plater()) plater()->update(false, true);
     studio_ajuste_estado();
+    studio_avisar_painel_de_ajustes();
 }
 
 void GUI_App::studio_ajuste_ativar(int id)
@@ -7031,12 +7240,15 @@ void GUI_App::studio_ajuste_ativar(int id)
         .timeout_max(20)
         .on_complete([this, id](std::string body, unsigned) {
             StudioAjuste novo;
+            bool tem_prioridade = false, tem_combina = false;
             try {
                 json j  = json::parse(body);
                 novo.id     = id;
                 novo.nome   = j.value("nome", std::string());
                 novo.versao = j.value("versao", 0);
                 novo.equipe = j.value("equipe", false);
+                if (j.contains("prioridade") && j["prioridade"].is_number()) { novo.prioridade = (int) j["prioridade"].get<double>(); tem_prioridade = true; }
+                if (j.contains("combina") && j["combina"].is_boolean()) { novo.combina = j["combina"].get<bool>(); tem_combina = true; }
                 if (j.contains("valores") && j["valores"].is_object())
                     for (auto it = j["valores"].begin(); it != j["valores"].end(); ++it)
                         if (it.value().is_string())
@@ -7044,59 +7256,95 @@ void GUI_App::studio_ajuste_ativar(int id)
             } catch (...) {
                 novo = StudioAjuste();
             }
-            CallAfter([this, novo]() {
+            CallAfter([this, novo, tem_prioridade, tem_combina]() mutable {
                 if (novo.id == 0 || novo.valores.empty()) {
                     studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_estado","id":0,"erro":"Não deu para buscar esse ajuste agora."})");
+                    studio_avisar_painel_de_ajustes();
                     return;
                 }
-                StudioAjuste antes;
+                std::vector<StudioAjuste> antes;
+                std::vector<std::string>  saiu;
                 {
                     std::lock_guard<std::mutex> lock(m_studio_mutex);
-                    antes           = m_studio_ajuste;
-                    m_studio_ajuste = novo;
+                    // A prioridade e o marcador vêm da lista quando a rota dos valores não manda.
+                    for (const auto& i : m_studio_lista)
+                        if (i.id == novo.id) {
+                            if (!tem_prioridade) novo.prioridade = i.prioridade;
+                            if (!tem_combina) novo.combina = i.combina;
+                        }
+                    antes = m_studio_ajustes;
+                    // Regra do Hugo: o que não combina fica sozinho; o que combina só fica com os que combinam.
+                    std::vector<StudioAjuste> ficam;
+                    for (const auto& a : m_studio_ajustes) {
+                        if (a.id == novo.id) continue;
+                        if (novo.combina && a.combina) ficam.push_back(a);
+                        else saiu.push_back(a.nome);
+                    }
+                    novo.ligado_em = ++m_studio_contador;
+                    ficam.push_back(novo);
+                    m_studio_ajustes = ficam;
                 }
-                studio_ajuste_sinalizar(antes);
+                studio_ajuste_sinalizar(antes, saiu);
             });
         })
-        .on_error([](std::string, std::string, unsigned status) {
+        .on_error([this](std::string, std::string, unsigned status) {
             studio_para_a_pagina_inicial(status == 401
                 ? R"({"command":"studio_ajuste_estado","id":0,"erro":"Entre de novo com a conta dos Mochileiros."})"
                 : R"({"command":"studio_ajuste_estado","id":0,"erro":"Sem conexão com o portal agora."})");
+            CallAfter([this]() { studio_avisar_painel_de_ajustes(); });
         })
         .perform();
 }
 
 void GUI_App::studio_ajuste_desligar()
 {
-    StudioAjuste antes;
+    std::vector<StudioAjuste> antes;
     {
         std::lock_guard<std::mutex> lock(m_studio_mutex);
-        antes           = m_studio_ajuste;
-        m_studio_ajuste = StudioAjuste();
+        antes = m_studio_ajustes;
+        m_studio_ajustes.clear();
     }
-    if (antes.id == 0) {
+    if (antes.empty()) {
         studio_ajuste_estado();
+        studio_avisar_painel_de_ajustes();
         return;
     }
     studio_ajuste_sinalizar(antes);
     if (notification_manager())
         notification_manager()->push_notification(NotificationType::CustomNotification,
-            NotificationManager::NotificationLevel::RegularNotificationLevel, "Ajuste do Nerd desligado: vale o perfil da marca.");
+            NotificationManager::NotificationLevel::RegularNotificationLevel,
+            antes.size() > 1 ? "Ajustes do Nerd desligados: vale o perfil da marca." : "Ajuste do Nerd desligado: vale o perfil da marca.");
 }
 
-// Só a equipe: manda ao portal os valores que estão agora nos campos do processo, nas chaves do ajuste ativo. O portal
-// grava como uma versão nova do ajuste (em rascunho até alguém liberar lá).
-void GUI_App::studio_ajuste_enviar()
+void GUI_App::studio_ajuste_desligar_um(int id)
 {
-    StudioAjuste a;
+    std::vector<StudioAjuste> antes;
+    bool achou = false;
     {
         std::lock_guard<std::mutex> lock(m_studio_mutex);
-        a = m_studio_ajuste;
+        antes = m_studio_ajustes;
+        std::vector<StudioAjuste> ficam;
+        for (const auto& a : m_studio_ajustes) {
+            if (a.id == id) achou = true;
+            else ficam.push_back(a);
+        }
+        m_studio_ajustes = ficam;
     }
+    if (achou) studio_ajuste_sinalizar(antes);
+    else studio_avisar_painel_de_ajustes();
+}
+
+// Só a equipe: manda ao portal os valores que estão agora nos campos do processo, nas chaves do ajuste escolhido. O
+// portal grava como uma versão nova do ajuste (em rascunho até alguém liberar lá).
+void GUI_App::studio_ajuste_enviar(int id)
+{
+    StudioAjuste a;
+    for (const auto& l : studio_ajustes_ligados())
+        if (id == 0 || l.id == id) { a = l; break; }
     auto nuvem = studio_nuvem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
     if (!nuvem || token.empty() || a.id == 0 || !a.equipe || !preset_bundle) {
-        studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_enviado","ok":false,"erro":"Ative um ajuste com a conta da equipe primeiro."})");
+        studio_para_a_pagina_inicial(R"({"command":"studio_ajuste_enviado","ok":false,"erro":"Ligue um ajuste com a conta da equipe primeiro."})");
         return;
     }
     const DynamicPrintConfig& cfg = preset_bundle->prints.get_edited_preset().config;
@@ -7106,37 +7354,49 @@ void GUI_App::studio_ajuste_enviar()
             valores[kv.first] = o->serialize();
     json corpo;
     corpo["valores"] = valores;
-    Http::post(nuvem->get_cloud_service_host() + "/api/v1/ajustes/" + std::to_string(a.id) + "/valores")
+    const int alvo = a.id;
+    Http::post(nuvem->get_cloud_service_host() + "/api/v1/ajustes/" + std::to_string(alvo) + "/valores")
         .header("Authorization", "Bearer " + token)
         .header("Content-Type", "application/json")
         .set_post_body(corpo.dump())
         .timeout_connect(5)
         .timeout_max(20)
-        .on_complete([this, valores](std::string body, unsigned) {
+        .on_complete([this, valores, alvo](std::string body, unsigned) {
             int versao = 0;
             try { versao = json::parse(body).value("versao", 0); } catch (...) {}
-            CallAfter([this, versao, valores]() {
-                std::string nome;
-                {
-                    std::lock_guard<std::mutex> lock(m_studio_mutex);
-                    if (versao) {
-                        m_studio_ajuste.versao = versao;
-                        for (auto it = valores.begin(); it != valores.end(); ++it)
-                            m_studio_ajuste.valores[it.key()] = it.value().get<std::string>();
+            CallAfter([this, versao, valores, alvo]() {
+                if (versao) {
+                    {
+                        std::lock_guard<std::mutex> lock(m_studio_mutex);
+                        for (auto& l : m_studio_ajustes)
+                            if (l.id == alvo) {
+                                l.versao = versao;
+                                for (auto it = valores.begin(); it != valores.end(); ++it)
+                                    l.valores[it.key()] = it.value().get<std::string>();
+                            }
                     }
-                    nome = m_studio_ajuste.nome + " (v" + std::to_string(m_studio_ajuste.versao) + ")";
+                    std::string nomes;
+                    for (const auto& l : studio_ajustes_ligados())
+                        nomes += (nomes.empty() ? "" : "\n") + studio_nome_com_versao(l);
+                    studio_set_ajuste_ativo(nomes);
                 }
-                if (versao) studio_set_ajuste_ativo(nome);
                 json j;
                 j["command"] = "studio_ajuste_enviado";
                 j["ok"]      = versao > 0;
                 j["versao"]  = versao;
+                j["id"]      = alvo;
                 if (!versao) j["erro"] = "O portal não aceitou os valores.";
                 studio_para_a_pagina_inicial(j.dump());
                 studio_ajuste_estado();
+                if (notification_manager())
+                    notification_manager()->push_notification(NotificationType::CustomNotification,
+                        NotificationManager::NotificationLevel::RegularNotificationLevel,
+                        versao ? "Versão " + std::to_string(versao) + " gravada no portal (fica em rascunho até alguém liberar lá)."
+                               : std::string("O portal não aceitou os valores."));
+                studio_avisar_painel_de_ajustes();
             });
         })
-        .on_error([](std::string body, std::string, unsigned status) {
+        .on_error([this](std::string body, std::string, unsigned status) {
             std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "Sem conexão com o portal agora.";
             try { msg = json::parse(body).value("message", msg); } catch (...) {}
             json j;
@@ -7144,19 +7404,22 @@ void GUI_App::studio_ajuste_enviar()
             j["ok"]      = false;
             j["erro"]    = msg;
             studio_para_a_pagina_inicial(j.dump());
+            CallAfter([this, msg]() {
+                if (notification_manager())
+                    notification_manager()->push_notification(NotificationType::CustomNotification,
+                        NotificationManager::NotificationLevel::WarningNotificationLevel, msg);
+            });
         })
         .perform();
 }
 
 void GUI_App::studio_aplicar_ajuste(DynamicPrintConfig& cfg) const
 {
-    std::lock_guard<std::mutex> lock(m_studio_mutex);
-    if (m_studio_ajuste.id == 0) return;
     ConfigSubstitutionContext ctx(ForwardCompatibilitySubstitutionRule::Disable);
-    for (const auto& kv : m_studio_ajuste.valores) {
+    for (const auto& kv : studio_valores_finais()) {
         const ConfigOption* opt = cfg.option(kv.first);
         if (opt == nullptr || opt->is_vector()) continue;     // só os itens simples do processo
-        try { cfg.set_deserialize(kv.first, kv.second, ctx); } catch (...) {}
+        try { cfg.set_deserialize(kv.first, kv.second.valor, ctx); } catch (...) {}
     }
 }
 

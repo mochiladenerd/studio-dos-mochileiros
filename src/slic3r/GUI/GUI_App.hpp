@@ -613,27 +613,55 @@ public:
     void            check_new_version(bool show_tips = false, int by_user = 0);
     void            check_new_version_sf(bool show_tips = false, int by_user = 0);
 
-    // Studio dos Mochileiros: o Ajuste do Nerd ativo. Os valores vêm do portal na hora e ficam só na memória
-    // (nunca no perfil, no projeto nem no bloco de configuração do G-code).
+    // Studio dos Mochileiros: os Ajustes do Nerd ligados. Os valores vêm do portal na hora e ficam só na memória
+    // (nunca no perfil, no projeto nem no bloco de configuração do G-code); fechar o Studio desliga todos.
     // A equipe da Mochila de Nerd (Conta Mestre) recebe os valores no perfil, de verdade, para testar e mandar de volta.
-    struct StudioAjuste { int id = 0; std::string nome; int versao = 0; bool equipe = false; std::map<std::string, std::string> valores; };
+    // 1.12.01 (Hugo, 04/12/2026): vários ligados ao mesmo tempo, só os que "combinam" com outros (marcador do portal);
+    // em conflito na mesma chave vale a maior prioridade e, no empate, o ligado por último.
+    struct StudioAjuste {
+        int id = 0; std::string nome; int versao = 0; bool equipe = false;
+        int prioridade = 0; bool combina = false; unsigned long ligado_em = 0;
+        std::map<std::string, std::string> valores;
+    };
+    // Um item da lista do portal (GET /ajustes), para a aba Ajuste do Nerd do processo.
+    struct StudioAjusteDaLista {
+        int id = 0; std::string nome, descricao, vale_para, muda; int versao = 0; int prioridade = 0;
+        bool combina = false, testado = false, rascunho = false;
+    };
+    // O que vale em cada chave depois de juntar os ligados: o valor, de qual ajuste veio e os que perderam (ajuste, valor).
+    struct StudioValorFinal { std::string valor; int ajuste = 0; std::vector<std::pair<int, std::string>> perdedores; };
     void            studio_ajustes_listar();
     void            studio_ajuste_ativar(int id);
-    void            studio_ajuste_desligar();
+    void            studio_ajuste_desligar();               // todos
+    void            studio_ajuste_desligar_um(int id);
     void            studio_aplicar_ajuste(DynamicPrintConfig& cfg) const;
     void            studio_ajuste_estado();
-    void            studio_ajuste_enviar();
+    void            studio_ajuste_enviar(int id = 0);       // 0 = o de maior prioridade
+    // Os ligados em ordem de prioridade (o que vence primeiro) e a junção deles.
+    std::vector<StudioAjuste> studio_ajustes_ligados() const;
+    std::map<std::string, StudioValorFinal> studio_valores_finais() const;
+    std::vector<StudioAjusteDaLista> studio_lista_de_ajustes(bool* chegou = nullptr, std::string* erro = nullptr) const;
+    // A aba "Ajuste do Nerd" do processo se registra aqui para ser redesenhada quando a lista ou os ligados mudam.
+    void            studio_painel_de_ajustes(wxWindow* painel, std::function<void()> redesenhar);
+    void            studio_avisar_painel_de_ajustes();
+    std::string     studio_aviso_do_painel;   // a última linha "desligado porque não combina", para a aba
     // Studio dos Mochileiros: manda o 3MF fatiado da placa para uma impressora da Farm, pelo portal.
     // `fim(ok, mensagem)` volta na linha da tela.
     void            studio_mandar_para_a_farm(const std::string& serie, const std::string& caminho_3mf, int placa,
                                               const std::string& nome, const std::map<std::string, std::string>& opcoes,
                                               std::function<void(bool, std::string)> fim);
     // Sobe o 3MF fatiado ao portal e devolve o endereço da tela "Mandar para a Farm" com ele (várias impressoras).
+    // `destino` = "novo_lote" sobe para criar um lote novo (o portal devolve a tela do lote novo com o arquivo).
     void            studio_subir_para_a_farm(const std::string& caminho_3mf, int placa, const std::string& nome,
-                                             std::function<void(bool, std::string, std::string)> fim);
+                                             std::function<void(bool, std::string, std::string)> fim,
+                                             const std::string& destino = std::string());
     // A aba Dispositivo das impressoras da Farm: pede ao portal o estado da impressora (o mesmo JSON "push_status"
     // que ela mandaria pelo MQTT) e entrega à máquina selecionada. Chamada a cada segundo pela aba; pede de 3 em 3 s.
     void            studio_estado_da_farm(const std::string& serie);
+    // 1.12.01: a imagem de uma câmera da impressora da Farm (qual = "impressora" ou "extra"), JPEG do portal.
+    // `fim(status, bytes)` volta na linha da tela; status 404 = sem imagem desta câmera, 0 = sem conexão.
+    void            studio_camera_da_farm(const std::string& serie, const std::string& qual,
+                                          std::function<void(unsigned, std::string)> fim);
     // Os lotes abertos da Fila da Farm (id, nome), para o "Juntar ao lote" do Enviar. `fim` volta na linha da tela.
     void            studio_lotes_da_farm(std::function<void(std::vector<std::pair<std::string, std::string>>)> fim);
     // 1.11.13 - Uma impressora da Farm como o portal manda em /api/v1/printers (todas as marcas), para a janela
@@ -655,13 +683,21 @@ public:
     // Perfil que não é Bambu, com a conta dos Mochileiros e a Farm com impressoras: o botão de imprimir passa a ser
     // "Enviar para a Farm". Pergunta ao portal; quem não tem Farm fica com o botão de sempre.
     void            studio_padrao_do_imprimir();
-    bool            m_studio_estado_pedindo { false };
-    std::chrono::steady_clock::time_point m_studio_estado_ultimo {};
+    // Por série: pedindo agora e quando foi o último pedido (a aba Dispositivo e a janela de envio pedem juntas).
+    std::map<std::string, std::chrono::steady_clock::time_point> m_studio_estado_pedindo;
+    std::map<std::string, std::chrono::steady_clock::time_point> m_studio_estado_ultimo;
     // Os campos do processo que o ajuste ativo troca, com o motivo (vazio para a equipe, que mexe neles).
     std::vector<std::pair<std::string, wxString>> studio_campos_do_ajuste() const;
-    // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = chaves do anterior.
-    void            studio_ajuste_sinalizar(const StudioAjuste& antes);
-    StudioAjuste    m_studio_ajuste;
+    // Depois de ligar ou desligar: G-code, aviso na placa, campos travados e o fatiamento. `antes` = os ligados de
+    // antes; `saiu` = os nomes desligados porque não combinam com o que entrou (aviso de uma linha).
+    void            studio_ajuste_sinalizar(const std::vector<StudioAjuste>& antes, const std::vector<std::string>& saiu = {});
+    std::vector<StudioAjuste> m_studio_ajustes;          // os ligados, na ordem em que foram ligados
+    unsigned long   m_studio_contador { 0 };
+    std::vector<StudioAjusteDaLista> m_studio_lista;
+    bool            m_studio_lista_chegou { false };
+    std::string     m_studio_lista_erro;
+    wxWindow*       m_studio_painel { nullptr };
+    std::function<void()> m_studio_painel_redesenhar;
     mutable std::mutex m_studio_mutex;
     // Offers to migrate user filament presets made against an older release that lost printers their parent
     // listed then. At startup it asks on every start that finds such presets, unless the user chose not to be

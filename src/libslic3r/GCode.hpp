@@ -64,8 +64,8 @@ class GCode;
 // configuração do G-code, para o valor da receita não ficar no arquivo. A tela troca a lista; o fatiamento só lê.
 void studio_set_hidden_config_keys(const std::set<std::string>& keys);
 bool studio_is_hidden_config_key(const std::string& key);
-// O nome e a versão do Ajuste do Nerd ativo: vão num comentário do G-code (sem os valores), para saber depois com que
-// ajuste a peça foi fatiada. Vazio = nenhum.
+// O nome e a versão dos Ajustes do Nerd ligados: vão num comentário do G-code (sem os valores), para saber depois com
+// que ajustes a peça foi fatiada. Um por linha ('\n'), em ordem de prioridade. Vazio = nenhum.
 void studio_set_ajuste_ativo(const std::string& nome);
 std::string studio_ajuste_ativo();
 struct WipeInwardSupport;

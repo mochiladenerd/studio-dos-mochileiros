@@ -529,6 +529,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/SelectMachine.cpp
     GUI/StudioFarmDialog.cpp
     GUI/StudioFarmDialog.hpp
+    GUI/StudioAjustesPanel.cpp
+    GUI/StudioAjustesPanel.hpp
     GUI/SelectMachine.hpp
     GUI/PrePrintChecker.hpp
     GUI/PrePrintChecker.cpp

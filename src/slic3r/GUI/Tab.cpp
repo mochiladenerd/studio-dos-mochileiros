@@ -1,5 +1,6 @@
 //#include "slic3r/Utils/Serial.hpp"
 #include "Tab.hpp"
+#include "StudioAjustesPanel.hpp"
 #include "PresetHints.hpp"
 #include "libslic3r/IMEXHelpers.hpp"
 #include "libslic3r/PresetBundle.hpp"
@@ -3550,6 +3551,24 @@ void TabPrint::build()
         option.opt.full_width = true;
         option.opt.height = 25;//250;
         optgroup->append_single_option_line(option, "others_settings_notes");
+
+    // Studio dos Mochileiros (1.12.01, Hugo 04/12/2026): aba "Ajuste do Nerd" depois de "Outros", com a lista dos
+    // ajustes do portal, ligar/desligar, o quadro do que cada um troca e o "Mandar de volta ao portal" da equipe.
+    // Só no processo de verdade: as abas de objeto/placa (TabPrintModel) também passam por aqui.
+    if (dynamic_cast<TabPrintModel*>(this) == nullptr) {
+    page = add_options_page(L("Ajuste do Nerd"), "custom-gcode_other");
+        optgroup = page->new_optgroup(L("Ajustes do Nerd"), L"param_special", 0);
+        {
+            auto line = Line{ "", "" };
+            line.full_width = 1;
+            line.widget = [](wxWindow* parent) -> wxSizer* {
+                auto* s = new wxBoxSizer(wxVERTICAL);
+                s->Add(new StudioAjustesPanel(parent), 1, wxEXPAND);
+                return s;
+            };
+            optgroup->append_line(line);
+        }
+    }
 
     // Orca: hide the dependencies tab for process for now. The UI is not ready yet.
     // page = add_options_page(L("Dependencies"), "param_profile_dependencies"); // icons ready
