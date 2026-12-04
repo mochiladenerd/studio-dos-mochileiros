@@ -775,9 +775,17 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
     m_button_varias->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { studio_mandar_para_varias(); });
     m_button_varias->Hide();
 
-    // Studio dos Mochileiros (Hugo, 29/11/2026): "ao enviar podemos ter a opção de enviar ou selecionar um lote"
-    m_combo_destino = new ComboBox(m_panel_prepare, wxID_ANY, wxEmptyString, wxDefaultPosition,
-                                   wxSize(FromDIP(300), -1), 0, nullptr, wxCB_READONLY);
+    // Studio dos Mochileiros (Hugo, 29/11/2026): "ao enviar podemos ter a opção de enviar ou selecionar um lote".
+    // 1.12.01 (Hugo, 04/12/2026: o botão Enviar não aparece, só um risco dele): o combo ficava dentro do m_simplebook,
+    // que tem 32 px de altura fixa, e empurrava o botão para fora. Agora fica numa linha própria acima, mais largo
+    // ("cortava Mandar para a Fila (separação) - a Fila ..."), e os botões ficam lado a lado no simplebook.
+    m_linha_destino = new wxBoxSizer(wxHORIZONTAL);
+    m_rotulo_destino = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Para onde vai:"));
+    m_rotulo_destino->SetFont(Label::Body_14);
+    m_combo_destino = new ComboBox(this, wxID_ANY, wxEmptyString, wxDefaultPosition,
+                                   wxSize(FromDIP(540), -1), 0, nullptr, wxCB_READONLY);
+    m_linha_destino->Add(m_rotulo_destino, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+    m_linha_destino->Add(m_combo_destino, 0, wxALIGN_CENTER_VERTICAL, 0);
     m_combo_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) {
         // Com a impressora escolhida, como no timer (sem ela a conferência dava "impressora inválida" até o próximo ciclo).
         DeviceManager* dev = wxGetApp().getDeviceManager();
@@ -785,11 +793,13 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
         update_print_status_msg();
     });
     m_combo_destino->Hide();
+    m_rotulo_destino->Hide();
 
+    auto* botoes_envio = new wxBoxSizer(wxHORIZONTAL);
+    botoes_envio->Add(m_button_ensure, 0, wxALIGN_CENTER_VERTICAL, 0);
+    botoes_envio->Add(m_button_varias, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(10));
     m_sizer_pcont->Add(0, 0, 1, wxEXPAND, 0);
-    m_sizer_pcont->Add(m_combo_destino, 0, wxALIGN_CENTER | wxBOTTOM, FromDIP(8));
-    m_sizer_pcont->Add(m_button_ensure, 0,wxALIGN_CENTER, 0);
-    m_sizer_pcont->Add(m_button_varias, 0, wxALIGN_CENTER | wxTOP, FromDIP(6));
+    m_sizer_pcont->Add(botoes_envio, 0, wxALIGN_CENTER, 0);
 
     m_sizer_prepare->Add(0, 0, 1, wxTOP, FromDIP(12));
     m_sizer_prepare->Add(m_sizer_pcont, 0, wxALIGN_CENTER, 0);
@@ -938,6 +948,7 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
 
     wxBoxSizer *sizer_main = new wxBoxSizer(wxVERTICAL);
     sizer_main->Add(m_scroll_area, 1, wxEXPAND, 0);
+    sizer_main->Add(m_linha_destino, 0, wxALIGN_CENTER | wxTOP | wxBOTTOM, FromDIP(8));   // Studio dos Mochileiros
     sizer_main->Add(m_simplebook, 0, wxALIGN_CENTER, 0);
     sizer_main->Add(0, 0, 0, wxTOP, FromDIP(10));
     sizer_main->Add(m_sw_print_failed_info, 0, wxALIGN_CENTER, 0);
@@ -2795,6 +2806,11 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
             wxGetApp().CallAfter([plater]() { plater->export_gcode_3mf(); });
             return;
         }
+        // "Criar um novo lote...": como o Mandar para várias, mas a tela do portal é a do lote novo.
+        if (studio_destino() == "novo_lote") {
+            studio_mandar_para_varias("novo_lote");
+            return;
+        }
         on_send_print();
         return;
     }
@@ -3652,10 +3668,18 @@ void SelectMachineDialog::studio_preencher_destinos()
         wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)")};
     for (const auto& l : m_lotes_da_farm) {
         m_destinos.push_back(l.first);
-        rotulos.push_back(wxString::FromUTF8("Juntar ao lote: ") + wxString::FromUTF8(l.second));
+        rotulos.push_back(wxString::FromUTF8("Enviar para o lote: ") + wxString::FromUTF8(l.second));
     }
+    // Hugo, 04/12/2026: criar o lote dali mesmo. Sobe o arquivo e abre a tela de lote novo do portal com ele.
+    m_destinos.push_back("novo_lote");
+    rotulos.push_back(wxString::FromUTF8("Criar um novo lote..."));
     m_destinos.push_back("exportar");
     rotulos.push_back(wxString::FromUTF8("Exportar .gcode.3mf (salvar no computador)"));
+    // 1.12.01 (Hugo: "Juntar ao lote não aparece"): os lotes chegam do portal e o combo é refeito (o registro diz
+    // quantos). Para a lista aberta não ficar com os itens e a altura de antes, ela é fechada, os itens trocados de uma
+    // vez e a medida refeita.
+    if (m_combo_destino->GetDropDown().IsShown())
+        m_combo_destino->GetDropDown().Hide();
     m_combo_destino->Clear();
     int sel = 0;
     for (size_t k = 0; k < rotulos.size(); ++k) {
@@ -3663,7 +3687,10 @@ void SelectMachineDialog::studio_preencher_destinos()
         if (!antes.empty() && m_destinos[k] == antes)
             sel = (int) k;
     }
+    m_combo_destino->GetDropDown().Invalidate(true);
     m_combo_destino->SetSelection(sel);
+    m_combo_destino->Refresh();
+    BOOST_LOG_TRIVIAL(info) << "Studio: destinos da Farm = " << m_destinos.size() << " (lotes " << m_lotes_da_farm.size() << ")";
 }
 
 std::string SelectMachineDialog::studio_destino() const
@@ -3672,10 +3699,11 @@ std::string SelectMachineDialog::studio_destino() const
     return (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string("agora");
 }
 
-void SelectMachineDialog::studio_mandar_para_varias()
+void SelectMachineDialog::studio_mandar_para_varias(const std::string& destino)
 {
     if (m_print_type != PrintFromType::FROM_NORMAL) return;
     m_button_varias->Disable();
+    if (!destino.empty()) Enable_Send_Button(false);
     bool cancelado = false;
     const int result = m_plater->send_gcode(m_print_plate_idx, [](int, int, int, bool&) {});
     if (result < 0) {
@@ -3688,13 +3716,17 @@ void SelectMachineDialog::studio_mandar_para_varias()
     PrintPrepareData dados;
     m_plater->get_print_job_data(&dados);
     const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
-    m_button_varias->SetLabel(wxString::FromUTF8("Subindo o arquivo..."));
+    (destino.empty() ? m_button_varias : m_button_ensure)->SetLabel(wxString::FromUTF8("Subindo o arquivo..."));
     wxGetApp().studio_subir_para_a_farm(dados._3mf_path.string(), placa, m_current_project_name.utf8_string(),
-        [this](bool ok, std::string msg, std::string url) {
+        [this, destino](bool ok, std::string msg, std::string url) {
             m_button_varias->SetLabel(wxString::FromUTF8("Mandar para várias"));
             m_button_varias->Enable();
+            m_button_ensure->SetLabel(_L("Send"));
+            Enable_Send_Button(true);
             if (ok) {
                 wxLaunchDefaultBrowser(from_u8(url));
+                // O lote novo nasce na tela do portal: na próxima vez ele já vem na lista.
+                if (!destino.empty()) m_destinos_de.clear();
             } else {
                 MessageDialog dlg(this, from_u8(msg), _L("Send Failed"), wxOK | wxICON_ERROR);
                 dlg.ShowModal();
@@ -4240,8 +4272,14 @@ void SelectMachineDialog::update_user_printer()
     m_printer_box->SetPrinters(m_list);
     if (!m_list.empty())
     {
-        m_printer_last_select = m_list.front()->get_dev_id();
-        m_printer_box->GetPrinterComboBox()->SetSelection(0);
+        // Studio dos Mochileiros (1.12.01): a lista é recarregada a cada poucos segundos com a janela aberta; voltar
+        // sempre para a primeira trocava a impressora escolhida (e, com ela, a da aba Dispositivo). Mantém a escolhida
+        // enquanto ela estiver na lista.
+        int manter = 0;
+        for (size_t k = 0; k < m_list.size(); ++k)
+            if (!m_printer_last_select.empty() && m_list[k]->get_dev_id() == m_printer_last_select) { manter = (int) k; break; }
+        m_printer_last_select = m_list[manter]->get_dev_id();
+        m_printer_box->GetPrinterComboBox()->SetSelection(manter);
         wxCommandEvent event(wxEVT_COMBOBOX);
         event.SetEventObject(m_printer_box->GetPrinterComboBox());
         wxPostEvent(m_printer_box->GetPrinterComboBox(), event);
@@ -4961,7 +4999,9 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
     }
     if (m_combo_destino && m_combo_destino->IsShown() != !obj_->studio_codigo.empty()) {
         m_combo_destino->Show(!obj_->studio_codigo.empty());
-        m_panel_prepare->Layout();
+        m_rotulo_destino->Show(!obj_->studio_codigo.empty());
+        Layout();
+        Fit();
     }
     if (!obj_->studio_codigo.empty() && m_destinos_de != obj_->get_dev_id())
         studio_montar_destinos(obj_->get_dev_id());
@@ -4980,6 +5020,21 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
                 "", "");
             return;
         }
+        // 1.12.01 (Hugo: filamento com "!" vermelho e sem escolher a bandeja da Kiko): o estado da impressora vem do
+        // portal (o mesmo push_status, com a AMS). Com ele, o mapeamento de filamento roda como numa impressora ligada
+        // direto, e o ams_mapping escolhido vai junto para o portal em "Imprimir agora" e "fila".
+        wxGetApp().studio_estado_da_farm(obj_->get_dev_id());
+        if (obj_->studio_e_bambu() && (agora || destino == "fila") && obj_->is_info_ready()) {
+            if (!m_check_flag) {
+                update_select_layout(obj_);
+                update_ams_check(obj_);
+                m_check_flag = true;
+            }
+            if (m_ams_mapping_result.empty()) {
+                do_ams_mapping(obj_, true);
+                update_filament_change_count();
+            }
+        }
         if (!agora)
             show_status(PrintDialogStatus::PrintStatusReadyToGo);
         else if (!obj_->is_online())
@@ -4990,8 +5045,10 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
             show_status(PrintDialogStatus::PrintStatusReadyToGo);
         // Hugo, 29/11/2026: "falta algo de referência" - diz por que o filamento fica com "!" e quem escolhe a bandeja.
         m_pre_print_checker.add(PrintDialogStatus::PrintStatusOptionalPrinterModel,
-            wxString::FromUTF8("Impressora da Farm: o envio vai pelo portal dos Mochileiros, que confere se ela está livre e "
-                               "com a mesa limpa e escolhe a bandeja da AMS pela cor do filamento."), "", "");
+            (agora || destino == "fila") && !obj_->is_info_ready()
+                ? wxString::FromUTF8("Impressora da Farm: buscando a AMS dela no portal dos Mochileiros...")
+                : wxString::FromUTF8("Impressora da Farm: o envio vai pelo portal dos Mochileiros, que confere se ela está livre e "
+                                     "com a mesa limpa. Clique no filamento para escolher a bandeja da AMS."), "", "");
         return;
     }
 
@@ -5891,6 +5948,10 @@ void SelectMachineDialog::reset_and_sync_ams_list()
             DeviceManager *dev_manager = Slic3r::GUI::wxGetApp().getDeviceManager();
             if (!dev_manager) return;
             MachineObject *obj_ = dev_manager->get_selected_machine();
+            // Studio dos Mochileiros: a da Farm pode não ser a selecionada na aba Dispositivo
+            if (!obj_ || obj_->get_dev_id() != m_printer_last_select)
+                if (MachineObject* farm = dev_manager->get_my_machine(m_printer_last_select); farm && !farm->studio_codigo.empty())
+                    obj_ = farm;
             m_mapping_popup.set_show_type(get_filament_mapping_show_type(obj_, extruder));
             if (obj_) {
                 if (m_mapping_popup.IsShown()) return;
@@ -6634,6 +6695,11 @@ bool SelectMachineDialog::Show(bool show)
             if (!dev->get_selected_machine()) {
                 dev->load_last_machine();
             }
+            // Studio dos Mochileiros: ao abrir, vale a impressora da aba Dispositivo (update_user_printer mantém a
+            // escolhida nas recargas seguintes da lista) e os lotes da Farm são buscados de novo.
+            MachineObject* sel = dev->get_selected_machine();
+            m_printer_last_select = sel ? sel->get_dev_id() : std::string();
+            m_destinos_de.clear();
         };
     } else {
         m_refresh_timer->Stop();

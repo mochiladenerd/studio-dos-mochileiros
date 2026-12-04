@@ -256,8 +256,10 @@ void StudioFarmDialog::montar_destinos(const std::vector<std::pair<std::string, 
                   tx("Pôr na fila desta impressora (vai quando ela estiver livre)")};
     for (const auto& l : lotes) {
         m_destinos.push_back(l.first);
-        m_rotulos.push_back(tx("Juntar ao lote: ") + tx(l.second));
+        m_rotulos.push_back(tx("Enviar para o lote: ") + tx(l.second));
     }
+    m_destinos.push_back("novo_lote");
+    m_rotulos.push_back(tx("Criar um novo lote..."));
     m_destinos.push_back("exportar");
     m_rotulos.push_back(tx("Exportar .gcode.3mf (salvar no computador)"));
 
@@ -343,6 +345,8 @@ void StudioFarmDialog::atualizar()
                 aviso += d == "agora" ? tx("O portal confere se ela está livre e com a mesa limpa e manda na hora.")
                                       : tx("Vai para a Fila da Farm e sai quando esta impressora estiver livre.");
             }
+        } else if (d == "novo_lote") {
+            aviso = tx("Sobe a placa ao portal e abre no navegador a tela de lote novo da Fila da Farm, com o arquivo já escolhido.");
         } else if (d == "separacao") {
             aviso = tx("Vai para a Fila da Farm, que escolhe a primeira impressora livre do modelo do arquivo.");
         } else if (!d.empty()) {
@@ -365,6 +369,37 @@ void StudioFarmDialog::enviar()
         Plater* plater = m_plater;
         EndModal(wxID_OK);
         wxGetApp().CallAfter([plater]() { plater->export_gcode_3mf(); });
+        return;
+    }
+    if (d == "novo_lote") {
+        // Como o "Mandar para várias" da janela da Bambu: sobe o arquivo e o portal devolve a tela do lote novo.
+        const int indice = m_plater->get_partplate_list().get_curr_plate_index();
+        if (m_plater->send_gcode(indice) < 0) {
+            MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), _L("Send Failed"), wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return;
+        }
+        PrintPrepareData dados;
+        m_plater->get_print_job_data(&dados);
+        m_enviando = true;
+        atualizar();
+        m_enviar->SetLabel(tx("Subindo o arquivo..."));
+        wxWeakRef<StudioFarmDialog> eu(this);
+        wxGetApp().studio_subir_para_a_farm(dados._3mf_path.string(), indice + 1, into_u8(m_plater->get_project_name()),
+            [eu](bool ok, std::string msg, std::string url) {
+                if (ok)
+                    wxLaunchDefaultBrowser(from_u8(url));
+                if (!eu)
+                    return;
+                eu->m_enviando = false;
+                if (ok) {
+                    eu->EndModal(wxID_OK);
+                } else {
+                    eu->atualizar();
+                    MessageDialog dlg(eu, tx(msg), _L("Send Failed"), wxOK | wxICON_ERROR);
+                    dlg.ShowModal();
+                }
+            }, "novo_lote");
         return;
     }
     const std::string chave = chave_para(d);

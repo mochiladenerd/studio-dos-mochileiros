@@ -393,6 +393,8 @@ protected:
     Button*                             m_button_varias{ nullptr };  // Studio dos Mochileiros
     // Studio dos Mochileiros: para onde vai o envio da Farm - agora, a fila desta impressora ou um lote aberto.
     ComboBox*                           m_combo_destino{ nullptr };
+    wxStaticText*                       m_rotulo_destino{ nullptr };
+    wxBoxSizer*                         m_linha_destino{ nullptr };
     std::vector<std::string>            m_destinos;          // "agora", "fila" ou o id do lote, na ordem do combo
     std::string                         m_destinos_de;       // a série para a qual o combo foi montado
     std::vector<std::pair<std::string, std::string>> m_lotes_da_farm;  // (id, nome) dos lotes abertos, para refazer o combo
@@ -509,7 +511,7 @@ public:
     void on_cancel(wxCloseEvent& event);
     void show_errors(wxString& info);
     void on_ok_btn(wxCommandEvent& event);
-    void studio_mandar_para_varias();
+    void studio_mandar_para_varias(const std::string& destino = std::string());
     void studio_montar_destinos(const std::string& serie);
     void studio_preencher_destinos();
     std::string studio_destino() const;
