@@ -1,4 +1,5 @@
 #include "StudioFarmDialog.hpp"
+#include "StudioLoteDialog.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -129,7 +130,26 @@ StudioFarmDialog::StudioFarmDialog(Plater* plater)
     topo->Add(rotulo_destino, 0, wxLEFT | wxRIGHT | wxTOP, borda);
     m_destino = new ComboBox(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(520), -1), 0, nullptr,
                              wxCB_READONLY);
-    m_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) { atualizar(); });
+    m_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) {
+        // "Enviar para um lote..." abre a busca dos lotes; cancelada sem lote, volta ao destino de antes.
+        const int sel = m_destino->GetSelection();
+        if (sel >= 0 && sel < (int) m_destinos.size() && m_destinos[sel] == "lote") {
+            CallAfter([this]() {
+                std::pair<std::string, std::string> lote = m_lote;
+                if (studio_escolher_lote(this, lote)) {
+                    m_lote = lote;
+                    montar_destinos();
+                } else if (m_lote.first.empty()) {
+                    m_destino->SetSelection(m_destino_anterior);
+                }
+                m_destino_anterior = m_destino->GetSelection();
+                atualizar();
+            });
+            return;
+        }
+        m_destino_anterior = sel;
+        atualizar();
+    });
     topo->Add(m_destino, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, borda / 2);
 
     m_aviso = new wxStaticText(this, wxID_ANY, wxEmptyString);
@@ -149,7 +169,7 @@ StudioFarmDialog::StudioFarmDialog(Plater* plater)
     topo->Add(botoes, 0, wxLEFT | wxRIGHT | wxBOTTOM, borda);
 
     SetSizer(topo);
-    montar_destinos({});
+    montar_destinos();
     atualizar();
     Layout();
     Fit();
@@ -169,10 +189,6 @@ StudioFarmDialog::StudioFarmDialog(Plater* plater)
                                      tx("O portal não respondeu. Confira a internet e a conta dos Mochileiros."));
         }
         eu->atualizar();
-    });
-    wxGetApp().studio_lotes_da_farm([eu](std::vector<std::pair<std::string, std::string>> lotes) {
-        if (eu)
-            eu->montar_destinos(lotes);
     });
 }
 
@@ -246,31 +262,21 @@ void StudioFarmDialog::montar_arvore()
     }
 }
 
-void StudioFarmDialog::montar_destinos(const std::vector<std::pair<std::string, std::string>>& lotes)
+void StudioFarmDialog::montar_destinos()
 {
-    // O combo é refeito quando os lotes chegam, para o "Exportar" ficar sempre por último. A escolha é mantida.
-    const std::string antes = destino();
-    m_destinos = {"agora", "separacao", "fila"};
+    // Hugo, 04/12/2026: os lotes não entram no combo (vão ser muitos); "Enviar para um lote..." abre a busca.
+    const int antes = m_destino->GetSelection();
+    m_destinos = {"agora", "separacao", "fila", "lote", "novo_lote", "exportar"};
     m_rotulos  = {tx("Imprimir agora nesta impressora"),
                   tx("Mandar para a Fila (separação) - a Fila escolhe a impressora livre do modelo"),
-                  tx("Pôr na fila desta impressora (vai quando ela estiver livre)")};
-    for (const auto& l : lotes) {
-        m_destinos.push_back(l.first);
-        m_rotulos.push_back(tx("Enviar para o lote: ") + tx(l.second));
-    }
-    m_destinos.push_back("novo_lote");
-    m_rotulos.push_back(tx("Criar um novo lote..."));
-    m_destinos.push_back("exportar");
-    m_rotulos.push_back(tx("Exportar .gcode.3mf (salvar no computador)"));
-
+                  tx("Pôr na fila desta impressora (vai quando ela estiver livre)"),
+                  m_lote.first.empty() ? tx("Enviar para um lote...") : tx("Enviar para o lote: ") + tx(m_lote.second),
+                  tx("Criar um novo lote..."),
+                  tx("Exportar .gcode.3mf (salvar no computador)")};
     m_destino->Clear();
-    int sel = 0;
-    for (size_t k = 0; k < m_rotulos.size(); ++k) {
-        m_destino->Append(m_rotulos[k]);
-        if (!antes.empty() && m_destinos[k] == antes)
-            sel = (int) k;
-    }
-    m_destino->SetSelection(sel);
+    for (const auto& r : m_rotulos)
+        m_destino->Append(r);
+    m_destino->SetSelection(antes >= 0 && antes < (int) m_rotulos.size() ? antes : 0);
     atualizar();
 }
 
@@ -288,7 +294,8 @@ const StudioFarmDialog::Impressora* StudioFarmDialog::escolhida() const
 std::string StudioFarmDialog::destino() const
 {
     const int sel = m_destino ? m_destino->GetSelection() : -1;
-    return (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string();
+    const std::string d = (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string();
+    return d == "lote" ? m_lote.first : d;   // o portal recebe o id do lote no destino
 }
 
 std::string StudioFarmDialog::chave_para(const std::string& d) const
@@ -349,7 +356,10 @@ void StudioFarmDialog::atualizar()
             aviso = tx("Sobe a placa ao portal e abre no navegador a tela de lote novo da Fila da Farm, com o arquivo já escolhido.");
         } else if (d == "separacao") {
             aviso = tx("Vai para a Fila da Farm, que escolhe a primeira impressora livre do modelo do arquivo.");
-        } else if (!d.empty()) {
+        } else if (d.empty()) {
+            pode  = false;
+            aviso = tx("Escolha o lote em Enviar para um lote...");
+        } else {
             aviso = tx("Junta a placa ao lote escolhido na Fila da Farm.");
         }
     }

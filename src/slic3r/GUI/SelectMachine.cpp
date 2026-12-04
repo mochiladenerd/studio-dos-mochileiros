@@ -1,4 +1,5 @@
 #include "SelectMachine.hpp"
+#include "StudioLoteDialog.hpp"
 #include "I18N.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -787,6 +788,26 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
     m_linha_destino->Add(m_rotulo_destino, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
     m_linha_destino->Add(m_combo_destino, 0, wxALIGN_CENTER_VERTICAL, 0);
     m_combo_destino->Bind(wxEVT_COMBOBOX, [this](wxCommandEvent&) {
+        // Hugo, 04/12/2026 ("vão existir muitos lotes"): "Enviar para um lote..." abre a janelinha de busca; cancelada
+        // sem lote escolhido, o combo volta ao destino de antes.
+        const int sel = m_combo_destino->GetSelection();
+        if (sel >= 0 && sel < (int) m_destinos.size() && m_destinos[sel] == "lote") {
+            CallAfter([this]() {
+                std::pair<std::string, std::string> lote = m_lote_escolhido;
+                if (studio_escolher_lote(this, lote)) {
+                    m_lote_escolhido = lote;
+                    studio_preencher_destinos();
+                } else if (m_lote_escolhido.first.empty()) {
+                    m_combo_destino->SetSelection(m_destino_anterior);
+                }
+                m_destino_anterior = m_combo_destino->GetSelection();
+                DeviceManager* d = wxGetApp().getDeviceManager();
+                update_show_status(d ? d->get_my_machine(m_printer_last_select) : nullptr);
+                update_print_status_msg();
+            });
+            return;
+        }
+        m_destino_anterior = sel;
         // Com a impressora escolhida, como no timer (sem ela a conferência dava "impressora inválida" até o próximo ciclo).
         DeviceManager* dev = wxGetApp().getDeviceManager();
         update_show_status(dev ? dev->get_my_machine(m_printer_last_select) : nullptr);
@@ -3642,61 +3663,39 @@ void SelectMachineDialog::navigate_to_timelapse_page()
 // Farm" com ele escolhido, para marcar as impressoras.
 void SelectMachineDialog::studio_montar_destinos(const std::string& serie)
 {
-    // O combo começa com as opções fixas e ganha os lotes abertos quando o portal responder.
     m_destinos_de = serie;
-    m_lotes_da_farm.clear();
     studio_preencher_destinos();
     m_combo_destino->SetSelection(0);
-    wxWeakRef<SelectMachineDialog> eu(this);
-    wxGetApp().studio_lotes_da_farm([eu, serie](std::vector<std::pair<std::string, std::string>> lotes) {
-        if (!eu || eu->m_destinos_de != serie)
-            return;
-        eu->m_lotes_da_farm = std::move(lotes);
-        eu->studio_preencher_destinos();
-    });
+    m_destino_anterior = 0;
 }
 
-// Hugo, 03/12/2026: "Trazer a opção de enviar para impressão, enviar para separação, gerar gcode.3mf". O combo é
-// refeito inteiro quando os lotes chegam, para o "Exportar" ficar sempre por último; a escolha feita é mantida.
+// Hugo, 03/12/2026: "Trazer a opção de enviar para impressão, enviar para separação, gerar gcode.3mf". 04/12/2026:
+// os lotes não entram no combo (vão ser muitos): "Enviar para um lote..." abre a busca e, escolhido, o item mostra
+// "Enviar para o lote: <nome>". "Criar um novo lote..." sobe o arquivo e abre a tela de lote novo do portal.
 void SelectMachineDialog::studio_preencher_destinos()
 {
-    const std::string antes = studio_destino();
-    m_destinos = {"agora", "separacao", "fila"};
-    std::vector<wxString> rotulos = {
+    const int antes = m_combo_destino->GetSelection();
+    m_destinos = {"agora", "separacao", "fila", "lote", "novo_lote", "exportar"};
+    const std::vector<wxString> rotulos = {
         wxString::FromUTF8("Imprimir agora nesta impressora"),
         wxString::FromUTF8("Mandar para a Fila (separação) - a Fila escolhe a impressora livre do modelo"),
-        wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)")};
-    for (const auto& l : m_lotes_da_farm) {
-        m_destinos.push_back(l.first);
-        rotulos.push_back(wxString::FromUTF8("Enviar para o lote: ") + wxString::FromUTF8(l.second));
-    }
-    // Hugo, 04/12/2026: criar o lote dali mesmo. Sobe o arquivo e abre a tela de lote novo do portal com ele.
-    m_destinos.push_back("novo_lote");
-    rotulos.push_back(wxString::FromUTF8("Criar um novo lote..."));
-    m_destinos.push_back("exportar");
-    rotulos.push_back(wxString::FromUTF8("Exportar .gcode.3mf (salvar no computador)"));
-    // 1.12.01 (Hugo: "Juntar ao lote não aparece"): os lotes chegam do portal e o combo é refeito (o registro diz
-    // quantos). Para a lista aberta não ficar com os itens e a altura de antes, ela é fechada, os itens trocados de uma
-    // vez e a medida refeita.
-    if (m_combo_destino->GetDropDown().IsShown())
-        m_combo_destino->GetDropDown().Hide();
+        wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)"),
+        m_lote_escolhido.first.empty() ? wxString::FromUTF8("Enviar para um lote...")
+                                       : wxString::FromUTF8("Enviar para o lote: ") + wxString::FromUTF8(m_lote_escolhido.second),
+        wxString::FromUTF8("Criar um novo lote..."),
+        wxString::FromUTF8("Exportar .gcode.3mf (salvar no computador)")};
     m_combo_destino->Clear();
-    int sel = 0;
-    for (size_t k = 0; k < rotulos.size(); ++k) {
-        m_combo_destino->Append(rotulos[k]);
-        if (!antes.empty() && m_destinos[k] == antes)
-            sel = (int) k;
-    }
-    m_combo_destino->GetDropDown().Invalidate(true);
-    m_combo_destino->SetSelection(sel);
-    m_combo_destino->Refresh();
-    BOOST_LOG_TRIVIAL(info) << "Studio: destinos da Farm = " << m_destinos.size() << " (lotes " << m_lotes_da_farm.size() << ")";
+    for (const auto& r : rotulos)
+        m_combo_destino->Append(r);
+    m_combo_destino->SetSelection(antes >= 0 && antes < (int) rotulos.size() ? antes : 0);
 }
 
 std::string SelectMachineDialog::studio_destino() const
 {
     const int sel = m_combo_destino ? m_combo_destino->GetSelection() : -1;
-    return (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string("agora");
+    const std::string d = (sel >= 0 && sel < (int) m_destinos.size()) ? m_destinos[sel] : std::string("agora");
+    // O portal recebe o id do lote no destino, como antes.
+    return d == "lote" ? m_lote_escolhido.first : d;
 }
 
 void SelectMachineDialog::studio_mandar_para_varias(const std::string& destino)
@@ -5009,6 +5008,12 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         // Pôr na fila ou num lote não precisa da impressora livre agora: a Fila manda quando ela estiver.
         const std::string destino = studio_destino();
         const bool agora = destino == "agora";
+        if (destino.empty()) {   // "Enviar para um lote..." ainda sem lote escolhido
+            show_status(PrintDialogStatus::PrintStatusInvalidPrinter);
+            m_pre_print_checker.add(PrintDialogStatus::PrintStatusOptionalPrinterModel,
+                                    wxString::FromUTF8("Escolha o lote em Enviar para um lote..."), "", "");
+            return;
+        }
         // Esta janela só abre com perfil Bambu: o G-code dela não serve para uma Anycubic ou uma do servidor da farm
         // (bico batendo na mesa). Nessas, só a separação (a Fila acha a do modelo certo), o lote ou o exportar.
         if (!obj_->studio_e_bambu() && (destino == "agora" || destino == "fila")) {

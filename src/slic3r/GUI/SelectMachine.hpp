@@ -397,7 +397,8 @@ protected:
     wxBoxSizer*                         m_linha_destino{ nullptr };
     std::vector<std::string>            m_destinos;          // "agora", "fila" ou o id do lote, na ordem do combo
     std::string                         m_destinos_de;       // a série para a qual o combo foi montado
-    std::vector<std::pair<std::string, std::string>> m_lotes_da_farm;  // (id, nome) dos lotes abertos, para refazer o combo
+    std::pair<std::string, std::string> m_lote_escolhido;  // (id, nome) do "Enviar para um lote..."
+    int                                 m_destino_anterior{ 0 };
     wxStaticBitmap *                    m_rename_button{nullptr};
     wxStaticBitmap*                     m_staticbitmap{ nullptr };
     wxStaticBitmap*                     m_bitmap_last_plate{ nullptr };

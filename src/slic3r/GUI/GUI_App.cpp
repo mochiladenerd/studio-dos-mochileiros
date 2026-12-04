@@ -6796,8 +6796,10 @@ void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std:
 {
     auto nuvem = studio_nuvem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
-    if (!nuvem || token.empty())
+    if (!nuvem || token.empty()) {
+        fim({});   // sem login a janelinha não fica em "Buscando..."
         return;
+    }
     Http::get(nuvem->get_cloud_service_host() + "/api/v1/farm/lotes")
         .header("Authorization", "Bearer " + token)
         .timeout_connect(5)
@@ -6817,6 +6819,7 @@ void GUI_App::studio_lotes_da_farm(std::function<void(std::vector<std::pair<std:
             BOOST_LOG_TRIVIAL(info) << "Studio: lotes da Farm = " << lotes.size();
             CallAfter([fim, lotes]() { fim(lotes); });
         })
+        .on_error([this, fim](std::string, std::string, unsigned) { CallAfter([fim]() { fim({}); }); })
         .perform();
 }
 

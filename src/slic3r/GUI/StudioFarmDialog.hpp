@@ -63,7 +63,9 @@ private:
     int               mesmo_modelo(const Impressora& i) const;
 
     void montar_arvore();
-    void montar_destinos(const std::vector<std::pair<std::string, std::string>>& lotes);
+    void montar_destinos();
+    std::pair<std::string, std::string> m_lote;   // o lote do "Enviar para um lote..." (id, nome)
+    int  m_destino_anterior{0};
     void atualizar();
     void enviar();
 };
