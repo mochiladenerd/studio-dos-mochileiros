@@ -6746,6 +6746,12 @@ void GUI_App::studio_estado_da_farm(const std::string& serie)
                 ota.sn           = serie;
                 ota.sw_ver       = obj->studio_firmware.empty() ? "-" : obj->studio_firmware;
                 obj->module_vers["ota"] = ota;
+                // 1.12.02: o estado por extenso e o último arquivo, para o quadro de progresso da impressora parada.
+                if (j.contains("situacao") && j["situacao"].is_object()) {
+                    const json& s = j["situacao"];
+                    obj->studio_situacao = s.contains("texto") && s["texto"].is_string() ? s["texto"].get<std::string>() : std::string();
+                    obj->studio_arquivo  = s.contains("arquivo") && s["arquivo"].is_string() ? s["arquivo"].get<std::string>() : std::string();
+                }
                 // A ponte da Farm manda o perfil do filamento da bandeja em "filament_id" (GFL99...), e o Orca só lê o
                 // tipo da bandeja com "tray_info_idx": sem ele a bandeja fica sem tipo, o mapeamento não acha nenhuma e o
                 // filamento ganha o "!" vermelho. Copia um no outro antes de entregar.

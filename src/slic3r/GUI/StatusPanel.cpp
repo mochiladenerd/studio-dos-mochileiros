@@ -4159,7 +4159,24 @@ void StatusPanel::update_subtask(MachineObject *obj)
         }
     } else {
         reset_printing_values();
+        studio_situacao_parada(obj);
     }
+}
+
+// Studio dos Mochileiros (Hugo, 09/12/2026): impressora da Farm que não está imprimindo mostrava N/A em tudo. Agora o
+// nome do último arquivo, o estado por extenso que o portal manda ("Livre", "Cancelada", "Desligada"...) e um traço
+// no lugar de N/A no percentual, na camada e no tempo.
+void StatusPanel::studio_situacao_parada(MachineObject* obj)
+{
+    if (!obj || obj->studio_codigo.empty() || obj->studio_situacao.empty())
+        return;
+    m_project_task_panel->update_subtask_name(obj->studio_arquivo.empty() ? wxString::FromUTF8("Nenhuma impressão agora")
+                                                                          : GUI::from_u8(obj->studio_arquivo));
+    m_project_task_panel->update_stage_value_with_machine(GUI::from_u8(obj->studio_situacao), 0, obj);
+    m_project_task_panel->update_progress_percent("-", wxEmptyString);
+    m_project_task_panel->update_left_time("-");
+    m_project_task_panel->update_layers_num(true, wxString::Format(_L("Layer: %s"), "-"));
+    this->Layout();
 }
 
 void StatusPanel::update_partskip_subtask(MachineObject *obj){

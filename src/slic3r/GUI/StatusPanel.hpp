@@ -833,6 +833,7 @@ protected:
     void update_calib_bitmap();
 
     void reset_printing_values();
+    void studio_situacao_parada(MachineObject* obj);   // Studio dos Mochileiros: impressora da Farm parada
     void on_webrequest_state(wxWebRequestEvent &evt);
     bool is_task_changed(MachineObject* obj);
 

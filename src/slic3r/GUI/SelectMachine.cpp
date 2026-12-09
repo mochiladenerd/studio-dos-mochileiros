@@ -838,18 +838,22 @@ SelectMachineDialog::SelectMachineDialog(Plater *plater)
 
     // finish mode
     m_panel_finish = new wxPanel(m_simplebook, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
-    m_panel_finish->SetBackgroundColour(wxColour(135, 206, 250));
+    // Studio dos Mochileiros (Hugo, 09/12/2026: "cores fora do padrão e feio... fundo laranja do padrão"): era azul
+    // claro com o texto laranja por cima; agora o laranja dos botões (#EA7317) com o ✓ e o texto em branco.
+    m_panel_finish->SetBackgroundColour(wxColour(234, 115, 23));
     wxBoxSizer *m_sizer_finish   = new wxBoxSizer(wxHORIZONTAL);
     wxBoxSizer *m_sizer_finish_v = new wxBoxSizer(wxVERTICAL);
     wxBoxSizer *m_sizer_finish_h = new wxBoxSizer(wxHORIZONTAL);
 
     auto imgsize      = FromDIP(25);
-    auto completedimg = new wxStaticBitmap(m_panel_finish, wxID_ANY, create_scaled_bitmap("completed", m_panel_finish, 25), wxDefaultPosition, wxSize(imgsize, imgsize), 0);
+    auto completedimg = new wxStaticBitmap(m_panel_finish, wxID_ANY, create_scaled_bitmap("studio_completo_branco", m_panel_finish, 25), wxDefaultPosition, wxSize(imgsize, imgsize), 0);
     m_sizer_finish_h->Add(completedimg, 0, wxALIGN_CENTER | wxALL, FromDIP(5));
 
     m_statictext_finish = new wxStaticText(m_panel_finish, wxID_ANY, _L("Send complete"), wxDefaultPosition, wxDefaultSize, 0);
     m_statictext_finish->Wrap(-1);
-    m_statictext_finish->SetForegroundColour(wxColour(234, 115, 23));
+    m_statictext_finish->SetForegroundColour(*wxWHITE);
+    m_statictext_finish->SetFont(Label::Head_16);
+    completedimg->SetBackgroundColour(wxColour(234, 115, 23));
     m_sizer_finish_h->Add(m_statictext_finish, 0, wxALIGN_CENTER | wxALL, FromDIP(5));
 
     m_sizer_finish_v->Add(m_sizer_finish_h, 1, wxALIGN_CENTER, 0);
@@ -3675,11 +3679,14 @@ void SelectMachineDialog::studio_montar_destinos(const std::string& serie)
 void SelectMachineDialog::studio_preencher_destinos()
 {
     const int antes = m_combo_destino->GetSelection();
-    m_destinos = {"agora", "separacao", "fila", "lote", "novo_lote", "exportar"};
+    // 1.12.02 (Hugo, 09/12/2026: "ter uma opção para enviar para o portal, para aguardar alguém aprovar"):
+    // "aprovacao" vira um lote "Liberar o lote" na Fila, que não sai até alguém tocar em Liberar.
+    m_destinos = {"agora", "separacao", "fila", "aprovacao", "lote", "novo_lote", "exportar"};
     const std::vector<wxString> rotulos = {
         wxString::FromUTF8("Imprimir agora nesta impressora"),
         wxString::FromUTF8("Mandar para a Fila (separação) - a Fila escolhe a impressora livre do modelo"),
         wxString::FromUTF8("Pôr na fila desta impressora (vai quando ela estiver livre)"),
+        wxString::FromUTF8("Mandar para aprovação no portal (só imprime depois que alguém liberar)"),
         m_lote_escolhido.first.empty() ? wxString::FromUTF8("Enviar para um lote...")
                                        : wxString::FromUTF8("Enviar para o lote: ") + wxString::FromUTF8(m_lote_escolhido.second),
         wxString::FromUTF8("Criar um novo lote..."),
@@ -5052,6 +5059,9 @@ void SelectMachineDialog::update_show_status(MachineObject* obj_)
         m_pre_print_checker.add(PrintDialogStatus::PrintStatusOptionalPrinterModel,
             (agora || destino == "fila") && !obj_->is_info_ready()
                 ? wxString::FromUTF8("Impressora da Farm: buscando a AMS dela no portal dos Mochileiros...")
+                : destino == "aprovacao"
+                ? wxString::FromUTF8("Vai para a Fila da Farm parado, esperando aprovação: nada imprime até alguém tocar em "
+                                     "Liberar no lote, no portal.")
                 : wxString::FromUTF8("Impressora da Farm: o envio vai pelo portal dos Mochileiros, que confere se ela está livre e "
                                      "com a mesa limpa. Clique no filamento para escolher a bandeja da AMS."), "", "");
         return;

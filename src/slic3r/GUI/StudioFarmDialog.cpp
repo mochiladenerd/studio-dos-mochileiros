@@ -266,10 +266,12 @@ void StudioFarmDialog::montar_destinos()
 {
     // Hugo, 04/12/2026: os lotes não entram no combo (vão ser muitos); "Enviar para um lote..." abre a busca.
     const int antes = m_destino->GetSelection();
-    m_destinos = {"agora", "separacao", "fila", "lote", "novo_lote", "exportar"};
+    // 1.12.02 (Hugo, 09/12/2026): "aprovacao" entra na Fila parado, esperando alguém liberar no portal.
+    m_destinos = {"agora", "separacao", "fila", "aprovacao", "lote", "novo_lote", "exportar"};
     m_rotulos  = {tx("Imprimir agora nesta impressora"),
                   tx("Mandar para a Fila (separação) - a Fila escolhe a impressora livre do modelo"),
                   tx("Pôr na fila desta impressora (vai quando ela estiver livre)"),
+                  tx("Mandar para aprovação no portal (só imprime depois que alguém liberar)"),
                   m_lote.first.empty() ? tx("Enviar para um lote...") : tx("Enviar para o lote: ") + tx(m_lote.second),
                   tx("Criar um novo lote..."),
                   tx("Exportar .gcode.3mf (salvar no computador)")};
@@ -356,6 +358,8 @@ void StudioFarmDialog::atualizar()
             aviso = tx("Sobe a placa ao portal e abre no navegador a tela de lote novo da Fila da Farm, com o arquivo já escolhido.");
         } else if (d == "separacao") {
             aviso = tx("Vai para a Fila da Farm, que escolhe a primeira impressora livre do modelo do arquivo.");
+        } else if (d == "aprovacao") {
+            aviso = tx("Vai para a Fila da Farm parado, esperando aprovação: nada imprime até alguém tocar em Liberar no lote, no portal.");
         } else if (d.empty()) {
             pode  = false;
             aviso = tx("Escolha o lote em Enviar para um lote...");

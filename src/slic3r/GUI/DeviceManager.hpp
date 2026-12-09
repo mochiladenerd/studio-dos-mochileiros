@@ -290,6 +290,11 @@ public:
     std::string studio_modelo;
     std::string studio_firmware;
     std::vector<StudioModulo> studio_modulos;
+    // 1.12.02 (Hugo, 09/12/2026: "carregou o vídeo mas não os dados de percentuais e status"): "situacao" do /estado,
+    // o estado da impressora por extenso ("Livre", "Cancelada"...) e o último arquivo, para o quadro de progresso não
+    // ficar todo em N/A quando ela não está imprimindo.
+    std::string studio_situacao;
+    std::string studio_arquivo;
 
     std::string bind_user_name;
     std::string bind_user_id;
