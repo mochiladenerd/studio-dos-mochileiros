@@ -3556,7 +3556,8 @@ void TabPrint::build()
     // ajustes do portal, ligar/desligar, o quadro do que cada um troca e o "Mandar de volta ao portal" da equipe.
     // Só no processo de verdade: as abas de objeto/placa (TabPrintModel) também passam por aqui.
     if (dynamic_cast<TabPrintModel*>(this) == nullptr) {
-    page = add_options_page(L("Ajuste do Nerd"), "custom-gcode_other");
+    // 1.12.03 (Hugo, 16/12/2026): a aba passou a se chamar "Mochila de Nerd 3D"; os Ajustes do Nerd são uma seção dela.
+    page = add_options_page(L("Mochila de Nerd 3D"), "custom-gcode_other");
         optgroup = page->new_optgroup(L("Ajustes do Nerd"), L"param_special", 0);
         {
             auto line = Line{ "", "" };

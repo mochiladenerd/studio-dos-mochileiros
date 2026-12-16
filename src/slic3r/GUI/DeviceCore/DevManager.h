@@ -95,6 +95,8 @@ public:
     void restore_last_machine();
     bool has_pending_last_machine_restore() const { return m_restore_last_machine; }
     void update_user_machine_list_info(const std::string& provider);
+    // Studio dos Mochileiros (1.12.03): junta a lista da conta Bambu com a do portal (ver o .cpp).
+    static std::string studio_juntar_listas(const std::string& da_bambu, const std::string& do_portal);
     void parse_user_print_info(std::string body);
     void reload_printer_settings();
 

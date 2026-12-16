@@ -658,6 +658,8 @@ public:
     // A aba Dispositivo das impressoras da Farm: pede ao portal o estado da impressora (o mesmo JSON "push_status"
     // que ela mandaria pelo MQTT) e entrega à máquina selecionada. Chamada a cada segundo pela aba; pede de 3 em 3 s.
     void            studio_estado_da_farm(const std::string& serie);
+    // 1.12.03: liga a conta da Bambu neste computador (baixa o plug-in de rede dela se faltar e abre o login dela).
+    void            studio_ligar_conta_bambu();
     // 1.12.01: a imagem de uma câmera da impressora da Farm (qual = "impressora" ou "extra"), JPEG do portal.
     // `fim(status, bytes)` volta na linha da tela; status 404 = sem imagem desta câmera, 0 = sem conexão.
     void            studio_camera_da_farm(const std::string& serie, const std::string& qual,

@@ -277,6 +277,9 @@ public:
 
     std::string dev_product_name;       // set by iot service, get /user/print
     std::string studio_codigo;          // Studio dos Mochileiros: nome completo na Farm, 2ª linha da lista
+    // 1.12.03 (Hugo, 16/12/2026): veio do portal (Fábrica) e não da conta Bambu deste computador. Com as duas contas
+    // ligadas as listas se juntam; as do portal não passam pelo plug-in da Bambu (estado, câmera e envio pelo portal).
+    bool        studio_do_portal{false};
     std::string studio_grupo;           // Studio dos Mochileiros: grupo de impressora (título na árvore da lista)
     int         studio_grupo_seq{999999};
     // Studio dos Mochileiros (1.11.13): a marca que o portal manda ("bambu", "anycubic" ou "farm") decide o que a

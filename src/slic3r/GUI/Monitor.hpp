@@ -91,6 +91,7 @@ private:
     SideTools*      m_side_tools{nullptr};
     // Studio dos Mochileiros: abre no navegador o modal da impressora da Farm (as duas câmeras e os comandos)
     Button*         m_studio_cameras{nullptr};
+    Button*         m_studio_ligar_bambu{nullptr};   // Studio dos Mochileiros (1.12.03): ligar a conta da Bambu aqui
     SelectMachinePopup m_select_machine;
 
 	/* images */

@@ -6687,6 +6687,33 @@ void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::str
         .perform();
 }
 
+// Studio dos Mochileiros (1.12.03, Hugo 16/12/2026): ligar a conta da Bambu pelo próprio Studio. O login é o da
+// Bambu, pelo plug-in de rede dela (o mesmo do Bambu Studio e do Orca); a senha e o token ficam neste computador.
+// Ligada, a lista de impressoras passa a juntar as da Bambu com as do portal (DeviceManager::studio_juntar_listas).
+void GUI_App::studio_ligar_conta_bambu()
+{
+    auto aviso = [this](const char* texto) {
+        MessageDialog(mainframe, wxString::FromUTF8(texto), wxString::FromUTF8("Ligar conta Bambu Lab"), wxOK).ShowModal();
+    };
+    if (!Slic3r::NetworkAgent::is_network_module_loaded()) {
+        show_network_plugin_download_dialog(false);
+        if (!Slic3r::NetworkAgent::is_network_module_loaded()) {
+            aviso("Para entrar com a conta da Bambu, o Studio usa o plug-in de rede da própria Bambu. Depois de baixar, "
+                  "feche e abra o Studio de novo e toque outra vez em Ligar conta Bambu Lab.");
+            return;
+        }
+    }
+    if (m_agent && m_agent->is_user_login(BBL_CLOUD_PROVIDER)) {
+        aviso("A conta da Bambu já está ligada neste computador. As impressoras dela aparecem na lista junto com as do portal.");
+        return;
+    }
+    if (!m_agent || !m_agent->get_cloud_agent(BBL_CLOUD_PROVIDER)) {
+        aviso("O plug-in de rede da Bambu não respondeu. Feche e abra o Studio e tente de novo.");
+        return;
+    }
+    ShowUserLogin(true, BBL_CLOUD_PROVIDER);
+}
+
 void GUI_App::studio_estado_da_farm(const std::string& serie)
 {
     // Sem o plugin de rede da Bambu o "push_status" da impressora nunca chega e a aba fica em "Conectando...".

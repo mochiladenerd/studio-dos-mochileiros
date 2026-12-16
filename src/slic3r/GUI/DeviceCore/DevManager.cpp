@@ -682,9 +682,32 @@ namespace Slic3r
             return false;
         }
 
+        // Studio dos Mochileiros (1.12.03): com a lista juntada, a do portal é escolhida sem o plug-in da Bambu (ela
+        // não é da conta Bambu deste computador); o estado e a câmera vêm do portal, pela aba Dispositivo.
+        const bool studio_juntas = GUI::wxGetApp().get_printer_cloud_provider() == BBL_CLOUD_PROVIDER;
+        auto studio_do_portal = [&](std::map<std::string, MachineObject*>::iterator i) {
+            return studio_juntas && i != my_machine_list.end() && i->second && i->second->studio_do_portal;
+        };
+        if (studio_do_portal(it)) {
+            auto anterior = my_machine_list.find(selected_machine);
+            if (anterior != my_machine_list.end() && selected_machine != dev_id && !studio_do_portal(anterior) && m_agent) {
+                if (anterior->second->connection_type() == "lan")
+                    m_agent->disconnect_printer();
+                else if (anterior->second->connection_type() == "cloud")
+                    m_agent->set_user_selected_machine("");
+            }
+            if (selected_machine != dev_id) {
+                it->second->reset();
+                OnSelectedMachineChanged(selected_machine, dev_id);
+            }
+            selected_machine = dev_id;
+            record_user_last_machine(selected_machine);
+            return true;
+        }
+
         // disconnect last if dev_id difference from previous one
         auto last_selected = my_machine_list.find(selected_machine);
-        if (last_selected != my_machine_list.end() && selected_machine != dev_id)
+        if (last_selected != my_machine_list.end() && selected_machine != dev_id && !studio_do_portal(last_selected))
         {
             if (last_selected->second->connection_type() == "lan")
             {
@@ -812,6 +835,9 @@ namespace Slic3r
         std::vector<std::string> dev_list;
         for (auto it = userMachineList.begin(); it != userMachineList.end(); it++)
         {
+            // Studio dos Mochileiros: as do portal não são da conta Bambu deste computador (o estado vem pelo portal).
+            if (it->second && it->second->studio_do_portal && GUI::wxGetApp().get_printer_cloud_provider() == BBL_CLOUD_PROVIDER)
+                continue;
             dev_list.push_back(it->first);
             BOOST_LOG_TRIVIAL(trace) << "add_user_subscribe: " << it->first;
         }
@@ -1029,7 +1055,9 @@ namespace Slic3r
                     // Orca cloud printers are only ever delivered through this REST
                     // account list; tag them so DeviceManager's cloud/lan branches
                     // (subscribe + deselect in set_selected_machine) treat them right.
-                    if (provider == ORCA_CLOUD_PROVIDER)
+                    obj->studio_do_portal = provider == ORCA_CLOUD_PROVIDER ||
+                                            (elem.contains("dev_studio_origem") && elem["dev_studio_origem"] == "portal");
+                    if (obj->studio_do_portal)
                         obj->dev_connection_type = "cloud";
 
                     if (!elem["dev_id"].is_null())
@@ -1065,6 +1093,9 @@ namespace Slic3r
                         obj->iot_print_status = elem["task_status"].get<std::string>();
                     if (elem.contains("dev_studio_codigo") && elem["dev_studio_codigo"].is_string())
                         obj->studio_codigo = elem["dev_studio_codigo"].get<std::string>();
+                    // O envio, a câmera e o estado pelo portal se guiam pelo código: a do portal nunca fica sem ele.
+                    if (obj->studio_do_portal && obj->studio_codigo.empty())
+                        obj->studio_codigo = obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name();
                     if (elem.contains("dev_studio_grupo") && elem["dev_studio_grupo"].is_string())
                         obj->studio_grupo = elem["dev_studio_grupo"].get<std::string>();
                     if (elem.contains("dev_studio_grupo_seq") && elem["dev_studio_grupo_seq"].is_number_integer())
@@ -1111,6 +1142,41 @@ namespace Slic3r
         return false;
     }
 
+    // A lista da conta Bambu com a do portal: cada uma do portal leva "dev_studio_origem": "portal", e a da Bambu
+    // com a mesma série sai. O provider e o agent_id seguem os da Bambu, que pediu a lista; a geração, a do portal.
+    std::string DeviceManager::studio_juntar_listas(const std::string& da_bambu, const std::string& do_portal)
+    {
+        try {
+            json b = json::parse(da_bambu);
+            json p = json::parse(do_portal);
+            if (!p.contains("devices") || !p["devices"].is_array() || p["devices"].empty())
+                return da_bambu;
+            if (!b.contains("devices") || !b["devices"].is_array())
+                b["devices"] = json::array();
+            std::set<std::string> do_portal_ids;
+            json juntos = json::array();
+            for (auto elem : p["devices"]) {
+                if (!elem.contains("dev_id") || !elem["dev_id"].is_string())
+                    continue;
+                do_portal_ids.insert(elem["dev_id"].get<std::string>());
+                elem["dev_studio_origem"] = "portal";
+                juntos.push_back(elem);
+            }
+            for (const auto& elem : b["devices"])
+                if (!(elem.contains("dev_id") && elem["dev_id"].is_string() && do_portal_ids.count(elem["dev_id"].get<std::string>())))
+                    juntos.push_back(elem);
+            b["devices"] = juntos;
+            // Cada pedido de lista sobe a geração: a do portal veio depois, e a resposta com a geração velha seria
+            // jogada fora como atrasada.
+            if (p.contains("generation"))
+                b["generation"] = p["generation"];
+            return b.dump();
+        } catch (std::exception& e) {
+            BOOST_LOG_TRIVIAL(error) << "studio_juntar_listas: " << e.what();
+        }
+        return da_bambu;
+    }
+
     void DeviceManager::update_user_machine_list_info(const std::string& provider)
     {
         if (!m_agent) return;
@@ -1122,6 +1188,15 @@ namespace Slic3r
         BOOST_LOG_TRIVIAL(trace) << "Orca diagnostic: get_user_print_info provider=" << provider
                                 << " result=" << result << " http_code=" << http_code
                                 << " body_bytes=" << body.size();
+        // Studio dos Mochileiros (1.12.03, Hugo 16/12/2026: "trabalhando com as duas ao mesmo tempo"): com a conta da
+        // Bambu ligada neste computador e a dos Mochileiros também, as impressoras do portal (Fábrica) entram na
+        // mesma lista. A mesma série nas duas fica só a do portal: é ela que tem Fila, Farm e aprovação.
+        if (result == 0 && provider == BBL_CLOUD_PROVIDER && m_agent->is_user_login(ORCA_CLOUD_PROVIDER)) {
+            unsigned int codigo_portal = 0;
+            std::string  corpo_portal;
+            if (m_agent->get_user_print_info(&codigo_portal, &corpo_portal, ORCA_CLOUD_PROVIDER) == 0)
+                body = studio_juntar_listas(body, corpo_portal);
+        }
         if (result == 0)
         {
             // parse_user_print_info and on_machine_alive (SSDP for discovery) both mutate the same userMachineList map.

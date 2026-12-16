@@ -78,13 +78,20 @@ void StudioAjustesPanel::redesenhar()
 
     // Cabeçalho
     auto* topo = new wxBoxSizer(wxHORIZONTAL);
-    topo->Add(texto(this, tx("Ajustes do Nerd do portal"), Label::Head_14), 0, wxALIGN_CENTER_VERTICAL);
+    topo->Add(texto(this, tx("Ajustes do Nerd"), Label::Head_14), 0, wxALIGN_CENTER_VERTICAL);
     topo->AddStretchSpacer();
     auto* atualizar = new Button(this, tx("Atualizar a lista"));
     atualizar->SetStyle(ButtonStyle::Regular, ButtonType::Window);
     atualizar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ajustes_listar(); });
     topo->Add(atualizar, 0, wxALIGN_CENTER_VERTICAL);
     m_sizer->Add(topo, 0, wxEXPAND | wxALL, b);
+    // 1.12.03: a aba "Mochila de Nerd 3D" explica o que são os Ajustes do Nerd antes da lista.
+    auto* sobre = texto(this, tx("Os Ajustes do Nerd são receitas prontas da equipe da Mochila de Nerd: por cima do seu perfil, "
+                                 "trocam só o que faz diferença para aquele filamento ou impressora, e a peça sai como a "
+                                 "nossa sai aqui na Farm. Vêm do portal e se atualizam sozinhos."),
+                        Label::Body_13);
+    sobre->Wrap(largura);
+    m_sizer->Add(sobre, 0, wxLEFT | wxRIGHT | wxBOTTOM, b);
     auto* expl = texto(this, tx("Ligue um ou mais. Juntos, só os que combinam com outros. Na mesma configuração vale a "
                                 "maior prioridade; no empate, o ligado por último."),
                        Label::Body_13, CINZA);

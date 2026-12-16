@@ -211,6 +211,15 @@ void MonitorPanel::init_tabpanel()
     });
     m_studio_cameras->Hide();
     sizer_side_tools->Add(m_studio_cameras, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(8));
+    // Studio dos Mochileiros (1.12.03, Hugo 16/12/2026: "conecta com o bambustudio ... pelo studio ... as credenciais
+    // ficam apenas na máquina dele"): liga a conta da Bambu aqui mesmo, sem passar pela tela de integração do portal.
+    // As impressoras dela entram na lista junto com as do portal. Some depois de ligada.
+    m_studio_ligar_bambu = new Button(this, wxString::FromUTF8("+ Ligar conta Bambu Lab"));
+    m_studio_ligar_bambu->SetStyle(ButtonStyle::Confirm, ButtonType::Window);
+    m_studio_ligar_bambu->SetToolTip(wxString::FromUTF8("Entra com a conta da Bambu neste computador. A senha fica só aqui; "
+                                                        "as impressoras dela aparecem junto com as do portal."));
+    m_studio_ligar_bambu->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_conta_bambu(); });
+    sizer_side_tools->Add(m_studio_ligar_bambu, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
     m_tabpanel             = new Tabbook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sizer_side_tools, wxNB_LEFT | wxTAB_TRAVERSAL | wxNB_NOPAGETHEME);
     m_side_tools->set_table_panel(m_tabpanel);
     m_tabpanel->SetBackgroundColour(wxColour("#FEFFFF"));
@@ -406,6 +415,13 @@ void MonitorPanel::update_all()
     // e as imagens da câmera pelo portal, no lugar do player da Bambu (que precisa do plugin de rede dela)
     if (m_status_info_panel)
         m_status_info_panel->studio_camera_da_farm(obj && !obj->studio_codigo.empty() ? obj->get_dev_id() : std::string());
+    if (m_studio_ligar_bambu) {
+        const bool mostrar = !(m_agent && m_agent->is_user_login(BBL_CLOUD_PROVIDER));
+        if (m_studio_ligar_bambu->IsShown() != mostrar) {
+            m_studio_ligar_bambu->Show(mostrar);
+            Layout();
+        }
+    }
     if (m_studio_cameras && m_studio_cameras->IsShown() != (obj && !obj->studio_codigo.empty())) {
         m_studio_cameras->Show(obj && !obj->studio_codigo.empty());
         m_studio_cameras->GetParent()->Layout();
