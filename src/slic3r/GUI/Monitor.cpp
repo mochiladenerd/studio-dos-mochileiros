@@ -1,3 +1,4 @@
+#include <functional>
 #include "Tab.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/AppConfig.hpp"
@@ -220,6 +221,27 @@ void MonitorPanel::init_tabpanel()
                                                         "as impressoras dela aparecem junto com as do portal."));
     m_studio_ligar_bambu->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_conta_bambu(); });
     sizer_side_tools->Add(m_studio_ligar_bambu, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    // 1.12.04: o resto das Contas ligadas do desenho. Com a Bambu ligada aparecem Levar para o portal e Desligar.
+    auto botao = [this, sizer_side_tools](const char* texto, const char* dica, std::function<void()> faz) {
+        auto* b = new Button(this, wxString::FromUTF8(texto));
+        b->SetStyle(ButtonStyle::Regular, ButtonType::Window);
+        b->SetToolTip(wxString::FromUTF8(dica));
+        b->Bind(wxEVT_BUTTON, [faz](wxCommandEvent&) { faz(); });
+        sizer_side_tools->Add(b, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+        return b;
+    };
+    m_studio_levar_bambu = botao("Levar Bambu Lab para o portal",
+                                 "Para quem tem a Fábrica: a conta da Bambu passa a funcionar pelo portal (Fila, Farm e aprovação).",
+                                 [] { wxGetApp().studio_levar_bambu_ao_portal(); });
+    m_studio_desligar_bambu = botao("Desligar conta Bambu Lab", "Tira a conta da Bambu deste computador.",
+                                    [] { wxGetApp().studio_desligar_conta_bambu(); });
+    m_studio_anycubic = botao("+ Ligar conta Anycubic no portal",
+                              "Liga a conta Anycubic no portal (Fábrica); as impressoras dela aparecem na lista pelo portal.",
+                              [] { wxGetApp().studio_ligar_anycubic_no_portal(); });
+    m_studio_na_rede = botao("+ Impressora na rede (IP)", "OctoPrint, PrusaLink, Klipper e outras, pelo endereço na rede.",
+                             [] { wxGetApp().studio_impressora_na_rede(); });
+    m_studio_levar_bambu->Hide();
+    m_studio_desligar_bambu->Hide();
     m_tabpanel             = new Tabbook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sizer_side_tools, wxNB_LEFT | wxTAB_TRAVERSAL | wxNB_NOPAGETHEME);
     m_side_tools->set_table_panel(m_tabpanel);
     m_tabpanel->SetBackgroundColour(wxColour("#FEFFFF"));
@@ -419,6 +441,10 @@ void MonitorPanel::update_all()
         const bool mostrar = !(m_agent && m_agent->is_user_login(BBL_CLOUD_PROVIDER));
         if (m_studio_ligar_bambu->IsShown() != mostrar) {
             m_studio_ligar_bambu->Show(mostrar);
+            if (m_studio_levar_bambu)
+                m_studio_levar_bambu->Show(!mostrar);
+            if (m_studio_desligar_bambu)
+                m_studio_desligar_bambu->Show(!mostrar);
             Layout();
         }
     }

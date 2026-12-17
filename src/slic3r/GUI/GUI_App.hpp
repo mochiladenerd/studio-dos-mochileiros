@@ -660,6 +660,14 @@ public:
     void            studio_estado_da_farm(const std::string& serie);
     // 1.12.03: liga a conta da Bambu neste computador (baixa o plug-in de rede dela se faltar e abre o login dela).
     void            studio_ligar_conta_bambu();
+    // 1.12.04: o resto do desenho de 16/12/2026 (Contas ligadas)
+    void            studio_desligar_conta_bambu();
+    void            studio_levar_bambu_ao_portal();
+    bool            studio_levando_bambu_ao_portal() const { return m_studio_levar_bambu; }
+    void            studio_ticket_da_bambu_ao_portal(const std::string& ticket);
+    void            studio_ligar_anycubic_no_portal();
+    void            studio_impressora_na_rede();
+    bool            m_studio_levar_bambu{false};
     // 1.12.01: a imagem de uma câmera da impressora da Farm (qual = "impressora" ou "extra"), JPEG do portal.
     // `fim(status, bytes)` volta na linha da tela; status 404 = sem imagem desta câmera, 0 = sem conexão.
     void            studio_camera_da_farm(const std::string& serie, const std::string& qual,

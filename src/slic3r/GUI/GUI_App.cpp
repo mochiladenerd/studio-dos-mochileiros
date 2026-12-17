@@ -15,6 +15,8 @@
 #include "PresetBundleDialog.hpp"
 #include "WebUserLoginDialog.hpp"
 #include "WebViewDialog.hpp"
+#include "PhysicalPrinterDialog.hpp"
+#include <wx/textdlg.h>
 #include "slic3r/Utils/BBLCloudServiceAgent.hpp"
 #include "slic3r/Utils/CloudDeleteQueue.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
@@ -6707,11 +6709,125 @@ void GUI_App::studio_ligar_conta_bambu()
         aviso("A conta da Bambu já está ligada neste computador. As impressoras dela aparecem na lista junto com as do portal.");
         return;
     }
+    // 1.12.04: o Orca só cria a nuvem da Bambu quando ela está em "cloud_providers" (a chave "Enable Bambu Cloud"
+    // das Preferências), que no Studio vem desligada; o Hugo caía sempre no "não respondeu". Liga a chave e
+    // recarrega o plug-in, como as Preferências fazem depois de baixar.
+    if (m_agent && !m_agent->get_cloud_agent(BBL_CLOUD_PROVIDER)) {
+        app_config->add_cloud_provider(BBL_CLOUD_PROVIDER);
+        app_config->save();
+        hot_reload_network_plugin();
+        if (WebViewPanel* home = WebViewPanel::if_built())
+            home->SendCloudProvidersInfo();
+    }
     if (!m_agent || !m_agent->get_cloud_agent(BBL_CLOUD_PROVIDER)) {
         aviso("O plug-in de rede da Bambu não respondeu. Feche e abra o Studio e tente de novo.");
         return;
     }
     ShowUserLogin(true, BBL_CLOUD_PROVIDER);
+}
+
+// Envia um JSON a uma rota do Studio no portal e mostra a resposta {ok, texto} num aviso.
+static void studio_mandar_ao_portal(const std::string& rota, const json& corpo, const std::string& titulo)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    auto aviso = [titulo](const std::string& texto) {
+        wxGetApp().CallAfter([titulo, texto]() {
+            MessageDialog(wxGetApp().mainframe, wxString::FromUTF8(texto), wxString::FromUTF8(titulo), wxOK).ShowModal();
+        });
+    };
+    if (!nuvem || token.empty()) {
+        aviso("Entre primeiro com a sua conta dos Mochileiros (no alto, à direita) para levar a conta para o portal.");
+        return;
+    }
+    Http::post(nuvem->get_cloud_service_host() + "/api/v1" + rota)
+        .header("Authorization", "Bearer " + token)
+        .header("Content-Type", "application/json")
+        .timeout_connect(10)
+        .timeout_max(90)
+        .set_post_body(corpo.dump())
+        .on_complete([aviso](std::string body, unsigned) {
+            std::string texto = "O portal não respondeu direito. Tente de novo.";
+            try { texto = json::parse(body).value("texto", texto); } catch (...) {}
+            aviso(texto);
+        })
+        .on_error([aviso](std::string body, std::string, unsigned status) {
+            std::string texto = status == 401 || status == 403 ? "Entre de novo com a conta dos Mochileiros." :
+                                                                 "O portal não respondeu agora. Tente de novo em instantes.";
+            try { texto = json::parse(body).value("texto", texto); } catch (...) {}
+            aviso(texto);
+        })
+        .perform();
+}
+
+void GUI_App::studio_desligar_conta_bambu()
+{
+    if (!m_agent || !m_agent->is_user_login(BBL_CLOUD_PROVIDER))
+        return;
+    MessageDialog dlg(mainframe, wxString::FromUTF8("Desligar a conta da Bambu deste computador? As impressoras dela saem da "
+                                                    "lista. As do portal continuam."),
+                      wxString::FromUTF8("Desligar conta Bambu Lab"), wxYES_NO);
+    if (dlg.ShowModal() != wxID_YES)
+        return;
+    request_user_logout(BBL_CLOUD_PROVIDER, true);
+}
+
+void GUI_App::studio_levar_bambu_ao_portal()
+{
+    // O ticket do login da Bambu vale uma vez: o que ligou a conta aqui já foi usado. Por isso abre um login só
+    // para o portal; o ticket desse vai ao portal (rota /ligacoes/bambu) e não é trocado aqui.
+    MessageDialog dlg(mainframe, wxString::FromUTF8(
+        "A conta da Bambu vai para o portal, na conta dos Mochileiros com que você entrou no Studio, e passa a "
+        "funcionar como na tela de integração: Fila, Farm e aprovação, também quando este computador estiver "
+        "desligado.\n\nO Studio abre o login da Bambu mais uma vez; o portal recebe só a entrada, não a senha.\n\n"
+        "Isso é da Fábrica: sem o módulo, a conta continua só neste computador."),
+        wxString::FromUTF8("Levar a conta Bambu Lab para o portal"), wxOK | wxCANCEL);
+    dlg.SetButtonLabel(wxID_OK, wxString::FromUTF8("Levar para o portal"));
+    if (dlg.ShowModal() != wxID_OK)
+        return;
+    if (!m_agent || !m_agent->get_cloud_agent(BBL_CLOUD_PROVIDER)) {
+        studio_ligar_conta_bambu();
+        return;
+    }
+    m_studio_levar_bambu = true;
+    ShowUserLogin(true, BBL_CLOUD_PROVIDER);
+    m_studio_levar_bambu = false;
+}
+
+void GUI_App::studio_ticket_da_bambu_ao_portal(const std::string& ticket)
+{
+    m_studio_levar_bambu = false;
+    json corpo;
+    corpo["ticket"] = ticket;
+    studio_mandar_ao_portal("/ligacoes/bambu", corpo, "Levar a conta Bambu Lab para o portal");
+    ShowUserLogin(false);
+}
+
+void GUI_App::studio_ligar_anycubic_no_portal()
+{
+    // A Anycubic ainda não fala direto com o Studio: a conta liga no portal (como a tela Anycubic com e-mail e
+    // senha) e as impressoras dela chegam pela lista do portal. O portal guarda só o token da Anycubic.
+    wxTextEntryDialog email(mainframe, wxString::FromUTF8("E-mail da conta Anycubic:"),
+                            wxString::FromUTF8("Ligar conta Anycubic no portal"));
+    if (email.ShowModal() != wxID_OK || email.GetValue().Trim().IsEmpty())
+        return;
+    wxPasswordEntryDialog senha(mainframe, wxString::FromUTF8("Senha da conta Anycubic (o portal usa só para entrar e "
+                                                              "guarda o acesso, não a senha):"),
+                                wxString::FromUTF8("Ligar conta Anycubic no portal"));
+    if (senha.ShowModal() != wxID_OK || senha.GetValue().IsEmpty())
+        return;
+    json corpo;
+    corpo["email"] = email.GetValue().Trim().ToUTF8().data();
+    corpo["senha"] = senha.GetValue().ToUTF8().data();
+    studio_mandar_ao_portal("/ligacoes/anycubic", corpo, "Ligar conta Anycubic no portal");
+}
+
+void GUI_App::studio_impressora_na_rede()
+{
+    // Impressora que não é da Bambu nem da Anycubic (OctoPrint, PrusaLink, Klipper/Moonraker...): o cadastro do
+    // próprio Orca, por IP, ligado ao perfil de impressora escolhido.
+    PhysicalPrinterDialog dlg(mainframe);
+    dlg.ShowModal();
 }
 
 void GUI_App::studio_estado_da_farm(const std::string& serie)

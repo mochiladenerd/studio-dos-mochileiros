@@ -329,6 +329,11 @@ std::shared_ptr<HttpServer::Response> HttpServer::auth_handle_request(const std:
     if (!ticket.empty() && !ticket_redirect_url.empty() &&
         BBLNetworkPlugin::instance().get_get_my_token() != nullptr) {
         BOOST_LOG_TRIVIAL(info) << "thirdparty_login: ticket flow";
+        // Studio dos Mochileiros 1.12.04: entrada pelo Google no "Levar para o portal" - o ticket vai ao portal.
+        if (provider == BBL_CLOUD_PROVIDER && wxGetApp().studio_levando_bambu_ao_portal()) {
+            wxGetApp().CallAfter([ticket]() { wxGetApp().studio_ticket_da_bambu_ao_portal(ticket); });
+            return std::make_shared<ResponseRedirect>((boost::format("%1%?result=success") % ticket_redirect_url).str());
+        }
         NetworkAgent* agent = wxGetApp().getAgent();
         if (!agent) {
             std::string location_str = (boost::format("%1%?result=fail&error=no_agent") % ticket_redirect_url).str();

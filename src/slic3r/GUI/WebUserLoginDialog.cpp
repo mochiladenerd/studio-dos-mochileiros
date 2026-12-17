@@ -399,6 +399,11 @@ void ZUserLogin::OnScriptMessage(wxWebViewEvent &evt)
 
             const auto  provider = m_cloud_agent->get_id();
             std::string ticket   = j["data"]["ticket"].get<std::string>();
+            // Studio dos Mochileiros 1.12.04: no "Levar para o portal" o ticket vai ao portal e não é trocado aqui.
+            if (provider == BBL_CLOUD_PROVIDER && wxGetApp().studio_levando_bambu_ao_portal()) {
+                wxGetApp().studio_ticket_da_bambu_ao_portal(ticket);
+                return;
+            }
 
             unsigned int token_http_code = 0;
             std::string  token_body;
