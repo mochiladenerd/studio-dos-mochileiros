@@ -58,6 +58,7 @@
 class Notebook;
 class BBLTopbar;
 class SideButton;
+class wxStaticText;
 class SidePopup;
 class wxLogWindow;
 class wxMenu;
