@@ -72,9 +72,11 @@ wxDECLARE_EVENT(EVT_EDIT_PRINT_NAME, wxCommandEvent);
 wxDECLARE_EVENT(EVT_UNBIND_MACHINE, wxCommandEvent);
 wxDECLARE_EVENT(EVT_BIND_MACHINE, wxCommandEvent);
 
-#define SELECT_MACHINE_POPUP_SIZE wxSize(FromDIP(216), FromDIP(364))
-#define SELECT_MACHINE_LIST_SIZE wxSize(FromDIP(212), FromDIP(360))
-#define SELECT_MACHINE_ITEM_SIZE wxSize(FromDIP(190), FromDIP(44))  // Studio: 44 para caber apelido + nome completo
+// Studio dos Mochileiros 1.12.06 (Hugo, 16/12/2026: "o nome da impressora aparecesse todo"): mais larga e mais alta, o
+// nome quebra em duas linhas em vez de cortar.
+#define SELECT_MACHINE_POPUP_SIZE wxSize(FromDIP(300), FromDIP(420))
+#define SELECT_MACHINE_LIST_SIZE wxSize(FromDIP(296), FromDIP(416))
+#define SELECT_MACHINE_ITEM_SIZE wxSize(FromDIP(274), FromDIP(56))
 #define SELECT_MACHINE_GREY900 wxColour(38, 46, 48)
 #define SELECT_MACHINE_GREY600 wxColour(144, 144, 144)
 #define SELECT_MACHINE_GREY400 wxColour(206, 206, 206)

@@ -157,6 +157,7 @@
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "StudioFarmDialog.hpp"
 #include "StudioOrdemDialog.hpp"
+#include "StudioMochilaPanel.hpp"
 #include <wx/timer.h>
 #include <wx/defs.h>
 #include <cassert>
@@ -1642,6 +1643,11 @@ void MainFrame::init_tabpanel() {
     m_lazy_pages.push_back(m_calibration_page);
     m_tabpanel->AddPage(TAB_ID_CALIBRATION, m_calibration_page, _L("Calibration"), "tab_calibration_active");
 
+    // Studio dos Mochileiros 1.12.06: a aba Mochila de Nerd 3D, depois da Calibração (versão, fila deste computador,
+    // contas e ajuda). Página simples, montada já; é leve.
+    m_tabpanel->AddPage(TAB_ID_MOCHILA, new StudioMochilaPanel(m_tabpanel), wxString::FromUTF8("Mochila de Nerd 3D"),
+                        "tab_mochila_active");
+
     // Plugin pages are appended after the built-in tabs; their ids are namespaced
     // (plugin.<plugin_key>.<name>) so they can't collide with the built-in TAB_ID_* constants.
     m_plugin_pages.initialize(m_tabpanel);
@@ -2378,11 +2384,14 @@ wxBoxSizer* MainFrame::create_side_tools()
         m_studio_mochila_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             wxMenu menu;
             const int id_agora = wxWindow::NewControlId(), id_nova = wxWindow::NewControlId(), id_juntar = wxWindow::NewControlId();
+            const int id_fila = wxWindow::NewControlId();
             menu.Append(id_agora, wxString::FromUTF8("Imprimir agora - uma impressora do portal, no topo da fila"));
             menu.Append(id_nova, wxString::FromUTF8("Nova ordem de serviço - entra na Fila da Farm"));
             menu.Append(id_juntar, wxString::FromUTF8("Juntar a uma ordem aberta - põe esta placa numa OP da fila"));
-            menu.Bind(wxEVT_MENU, [this, id_agora, id_juntar](wxCommandEvent& e) {
-                const int modo = e.GetId() == id_agora ? 0 : e.GetId() == id_juntar ? 2 : 1;
+            menu.AppendSeparator();
+            menu.Append(id_fila, wxString::FromUTF8("Pôr na fila deste computador - sem o portal, para mandar depois"));
+            menu.Bind(wxEVT_MENU, [this, id_agora, id_juntar, id_fila](wxCommandEvent& e) {
+                const int modo = e.GetId() == id_agora ? 0 : e.GetId() == id_juntar ? 2 : e.GetId() == id_fila ? 3 : 1;
                 CallAfter([this, modo]() { studio_abrir_mochila(modo); });
             });
             m_studio_mochila_btn->PopupMenu(&menu, 0, m_studio_mochila_btn->GetSize().GetHeight());
@@ -5047,7 +5056,10 @@ void MainFrame::studio_abrir_mochila(int modo)
         return;
     }
     if (plate && plate->is_slice_result_ready_for_print()) {
-        StudioOrdemDialog::abrir(m_plater, (StudioOrdemDialog::Modo) modo);
+        if (modo == 3)
+            StudioMochilaPanel::por_na_fila(m_plater);
+        else
+            StudioOrdemDialog::abrir(m_plater, (StudioOrdemDialog::Modo) modo);
         return;
     }
     m_studio_modo_pendente = modo;

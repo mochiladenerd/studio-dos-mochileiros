@@ -4205,11 +4205,19 @@ _collect_sorted_machines(Slic3r::DeviceManager* dev_manager,
 
     /* Step 2: collect different machine list*/
     MachineObject* cur_selected_obj = dev_manager->get_selected_machine();
+    // Studio dos Mochileiros 1.12.06 (Hugo, 16/12/2026): o Imprimir placa volta a ser o do Orca, só com as impressoras deste
+    // computador (Bambu Lab e na rede). As do portal vão pelo botão laranja Mochila de Nerd (Fila da Farm).
+    if (cur_selected_obj && cur_selected_obj->studio_do_portal)
+        cur_selected_obj = nullptr;
     std::vector<MachineObject*> match_avaliable_list;  // match and availiable machines
     std::vector<MachineObject*> match_inavaliable_list;// match but inavaliable machines
     std::vector<MachineObject*> other_list;// other bound machines
     auto _collect_machine = [&](MachineObject* obj)
     {
+         if (obj && obj->studio_do_portal)
+         {
+             return;
+         }
          if (obj == cur_selected_obj)
          {
              return;
@@ -4294,7 +4302,10 @@ void SelectMachineDialog::update_user_printer()
     {
         m_printer_last_select = "";
         update_select_layout(nullptr);
-        m_printer_box->GetPrinterComboBox()->SetValue(_L("No available printers"));
+        m_printer_box->GetPrinterComboBox()->SetValue(wxString::FromUTF8("Nenhuma impressora deste computador"));
+        m_printer_box->GetPrinterComboBox()->SetToolTip(wxString::FromUTF8(
+            "Aqui aparecem só as impressoras deste computador (Bambu Lab e na rede). As do portal vão pelo botão laranja "
+            "Mochila de Nerd, ao lado do Imprimir placa."));
     }
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << "for send task, current printer id =  " << m_printer_last_select << std::endl;

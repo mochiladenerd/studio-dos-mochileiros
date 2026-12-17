@@ -219,35 +219,51 @@ void MachineObjectPanel::doRender(wxDC &dc)
         text_end = size.x - m_unbind_img.GetBmpSize().x;
     }
 
-    wxString finally_name =  dev_name;
-    if (sizet.x > (text_end - left)) {
-        auto limit_width = text_end - left - dc.GetTextExtent("...").x - 15;
-        for (auto i = 0; i < dev_name.length(); i++) {
-            auto curr_width = dc.GetTextExtent(dev_name.substr(0, i));
-            if (curr_width.x >= limit_width) {
-                finally_name = dev_name.substr(0, i) + "...";
-                break;
-            }
-        }
-    }
-
-    if (studio_codigo.empty()) {
-        dc.DrawText(finally_name, wxPoint(left, (size.y - sizet.y) / 2));
+    // Studio dos Mochileiros 1.12.06: o nome inteiro, em até duas linhas (quebra no espaço); só a sobra da segunda
+    // linha ganha "...". O nome completo também fica na dica ao parar o mouse.
+    const int largura = std::max(10, text_end - left - 8);
+    auto cortar = [&dc](const wxString& s, int limite) {
+        if (dc.GetTextExtent(s).x <= limite) return s;
+        const int lim = limite - dc.GetTextExtent("...").x;
+        for (size_t i = s.length(); i > 0; --i)
+            if (dc.GetTextExtent(s.substr(0, i)).x <= lim) return s.substr(0, i) + "...";
+        return wxString("...");
+    };
+    std::vector<wxString> linhas;
+    if (sizet.x <= largura) {
+        linhas.push_back(dev_name);
     } else {
-        dc.SetFont(Label::Body_11);
-        const auto sizec = dc.GetTextExtent(studio_codigo);
-        wxString codigo = studio_codigo;
-        if (sizec.x > (text_end - left)) {
-            const auto limite = text_end - left - dc.GetTextExtent("...").x - 15;
-            for (size_t i = 0; i < studio_codigo.length(); i++)
-                if (dc.GetTextExtent(studio_codigo.substr(0, i)).x >= limite) { codigo = studio_codigo.substr(0, i) + "..."; break; }
+        size_t cabe = 0;
+        for (size_t i = 1; i <= dev_name.length(); ++i) {
+            if (dc.GetTextExtent(dev_name.substr(0, i)).x > largura) break;
+            cabe = i;
         }
-        const int topo = (size.y - sizet.y - sizec.y - FromDIP(2)) / 2;
+        size_t quebra = cabe;
+        const size_t espaco = dev_name.substr(0, cabe + 1).find_last_of(' ');
+        if (espaco != wxString::npos && espaco > 0) quebra = espaco;
+        wxString resto = dev_name.substr(quebra);
+        resto.Trim(false);
+        linhas.push_back(dev_name.substr(0, quebra));
+        linhas.push_back(cortar(resto, largura));
+    }
+    wxString codigo;
+    int alto_codigo = 0;
+    if (!studio_codigo.empty()) {
+        dc.SetFont(Label::Body_11);
+        codigo      = cortar(studio_codigo, largura);
+        alto_codigo = dc.GetTextExtent(codigo).y + FromDIP(1);
         dc.SetFont(Label::Body_13);
-        dc.DrawText(finally_name, wxPoint(left, topo));
+    }
+    const int alto_linha = sizet.y;
+    int topo = (size.y - alto_linha * (int) linhas.size() - alto_codigo) / 2;
+    for (const auto& l : linhas) {
+        dc.DrawText(l, wxPoint(left, topo));
+        topo += alto_linha;
+    }
+    if (!codigo.empty()) {
         dc.SetFont(Label::Body_11);
         dc.SetTextForeground(StateColor::darkModeColorFor(SELECT_MACHINE_GREY600));
-        dc.DrawText(codigo, wxPoint(left, topo + sizet.y + FromDIP(2)));
+        dc.DrawText(codigo, wxPoint(left, topo + FromDIP(1)));
         dc.SetFont(Label::Body_13);
         dc.SetTextForeground(StateColor::darkModeColorFor(SELECT_MACHINE_GREY900));
     }
@@ -276,10 +292,32 @@ void MachineObjectPanel::doRender(wxDC &dc)
 
 }
 
+// Studio dos Mochileiros 1.12.06: de onde vem a impressora, para os grupos da lista e a dica.
+static std::string studio_origem_da_impressora(MachineObject* obj)
+{
+    if (!obj) return "9|Outras";
+    if (obj->studio_do_portal) return "1|Portal Mochila de Nerd";
+    if (obj->is_lan_mode_printer()) return "3|Na rede (LAN)";
+    return "2|Bambu Lab";
+}
+
 void MachineObjectPanel::update_machine_info(MachineObject *info, bool is_my_devices)
 {
     m_info = info;
     m_is_my_devices = is_my_devices;
+    if (info) {
+        std::string dica = info->get_dev_name();
+        if (!info->studio_codigo.empty() && info->studio_codigo != info->get_dev_name())
+            dica += "\n" + info->studio_codigo;
+        std::string modelo = info->studio_marca;
+        if (!info->dev_product_name.empty())
+            modelo += (modelo.empty() ? "" : " ") + info->dev_product_name;
+        if (!modelo.empty()) dica += "\nModelo: " + modelo;
+        if (!info->get_dev_id().empty()) dica += "\nSérie: " + info->get_dev_id();
+        const std::string origem = studio_origem_da_impressora(info);
+        dica += "\nVem de: " + origem.substr(origem.find('|') + 1);
+        SetToolTip(wxString::FromUTF8(dica.c_str()));
+    }
     Refresh();
 }
 
@@ -701,20 +739,22 @@ void SelectMachinePopup::update_user_devices()
     }
 
     // Studio dos Mochileiros: pela ordem do grupo de impressora e, dentro dele, pelo nome
+    // 1.12.06: separadas pela origem (Portal, Bambu Lab, Na rede) e, dentro dela, pelo nome
     std::sort(user_machine_list.begin(), user_machine_list.end(), [&](auto& a, auto&b) {
             if (a.second && b.second) {
+                const std::string oa = studio_origem_da_impressora(a.second), ob = studio_origem_da_impressora(b.second);
+                if (oa != ob) return oa < ob;
                 return a.second->get_dev_name().compare(b.second->get_dev_name()) < 0;
             }
             return false;
         });
     // Hugo, 29/11/2026: "melhor listar normal mesmo, precisa agrupar não, coloque apenas em ordem alfabética"
-    const bool studio_com_grupos_ligado = false;
-    bool studio_com_grupos = false;
+    // Hugo, 16/12/2026: "ter uma separação das impressoras que vieram do portal mochila, anycubic ou bambulab" - o
+    // título agora é a origem (o grupo de impressora do portal segue fora, como ele pediu em 29/11).
+    bool studio_com_grupos = !user_machine_list.empty();
     std::map<std::string, int> studio_quantos;
     for (auto& it : user_machine_list)
-        if (studio_com_grupos_ligado && it.second && !it.second->studio_grupo.empty()) studio_com_grupos = true;
-    for (auto& it : user_machine_list)
-        if (it.second) studio_quantos[it.second->studio_grupo]++;
+        if (it.second) studio_quantos[studio_origem_da_impressora(it.second)]++;
     // A lista é remontada na ordem: título do grupo e as impressoras dele (os painéis continuam os mesmos).
     m_sizer_my_devices->Clear(false);
     for (auto& t : m_studio_titulos) t.second.painel->Hide();
@@ -729,11 +769,12 @@ void SelectMachinePopup::update_user_devices()
         MachineObject* mobj = elem.second;
         bool studio_fechado = false;
         if (studio_com_grupos && mobj) {
-            studio_fechado = studio_grupos_fechados().count(mobj->studio_grupo) > 0;
-            if (mobj->studio_grupo != studio_grupo_atual) {
-                studio_grupo_atual = mobj->studio_grupo;
+            const std::string origem = studio_origem_da_impressora(mobj);
+            studio_fechado = studio_grupos_fechados().count(origem) > 0;
+            if (origem != studio_grupo_atual) {
+                studio_grupo_atual = origem;
                 StudioTitulo& t = studio_titulo_do_grupo(studio_grupo_atual);
-                const wxString nome = studio_grupo_atual.empty() ? _L("Outras") : from_u8(studio_grupo_atual);
+                const wxString nome = from_u8(studio_grupo_atual.substr(studio_grupo_atual.find('|') + 1));
                 t.texto->SetLabel(wxString::FromUTF8(studio_fechado ? "\u25B8 " : "\u25BE ") + nome +
                                   wxString::Format(" (%d)", studio_quantos[studio_grupo_atual]));
                 t.painel->Show();
