@@ -446,10 +446,14 @@ void StudioOrdemDialog::encher(const std::string& corpo)
     }
     auto lista = [&](const char* k, const char* id, const char* nome) {
         std::vector<Item> r;
-        if (j.contains(k) && j[k].is_array())
-            for (const auto& x : j[k])
-                if (x.is_object()) r.push_back({texto_de(x, id), texto_de(x, nome)});
-                else if (x.is_string()) r.push_back({x.get<std::string>(), x.get<std::string>()});
+        if (j.contains(k) && j[k].is_array()) {
+            for (const auto& x : j[k]) {
+                if (x.is_object())
+                    r.push_back({texto_de(x, id), texto_de(x, nome)});
+                else if (x.is_string())
+                    r.push_back({x.get<std::string>(), x.get<std::string>()});
+            }
+        }
         return r;
     };
     m_grupos     = lista("grupos", "id", "nome");
