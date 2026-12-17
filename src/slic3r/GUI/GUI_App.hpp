@@ -667,6 +667,17 @@ public:
     void            studio_ticket_da_bambu_ao_portal(const std::string& ticket);
     void            studio_ligar_anycubic_no_portal();
     void            studio_impressora_na_rede();
+    // 1.12.05: o botão Mochila de Nerd (StudioOrdemDialog.cpp). `fim` volta na linha da tela.
+    void            studio_opcoes_da_ordem(std::function<void(bool, std::string)> fim);   // (ok, JSON ou o motivo)
+    void            studio_clientes_da_ordem(const std::string& busca, std::function<void(std::string)> fim);
+    void            studio_mandar_ordem(const std::string& caminho_3mf, const std::string& nome_arquivo,
+                                        const std::vector<std::pair<std::string, std::string>>& campos,
+                                        std::function<void(bool, std::string)> fim);
+    // 1.12.05: a versão publicada em Plataformas; `pela_pessoa` mostra também "você está na mais nova".
+    void            studio_procurar_versao_nova(bool pela_pessoa);
+    void            studio_baixar_versao(const std::string& url, const std::string& versao);
+    static std::string studio_versao_na_tela();   // "1.12.05"
+    std::string     studio_versao_nova;
     bool            m_studio_levar_bambu{false};
     // 1.12.01: a imagem de uma câmera da impressora da Farm (qual = "impressora" ou "extra"), JPEG do portal.
     // `fim(status, bytes)` volta na linha da tela; status 404 = sem imagem desta câmera, 0 = sem conexão.

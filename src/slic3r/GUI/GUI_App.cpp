@@ -456,7 +456,7 @@ public:
         // is shown. The previous 1500 ms auto-timeout closed the splash long
         // before init finished, leaving the user staring at a frozen blank
         // screen during the slow load_presets / new MainFrame phases.
-        : wxSplashScreen(wxBitmap(FromDIP(wxSize(480,480),nullptr)), wxSPLASH_CENTRE_ON_SCREEN, 0, nullptr, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+        : wxSplashScreen(wxBitmap(FromDIP(wxSize(600,360),nullptr)), wxSPLASH_CENTRE_ON_SCREEN, 0, nullptr, wxID_ANY, wxDefaultPosition, wxDefaultSize,
 #ifdef __APPLE__
             wxBORDER_NONE | wxFRAME_NO_TASKBAR | wxSTAY_ON_TOP
 #else
@@ -481,17 +481,19 @@ public:
         this->SetPosition(pos);
         this->CenterOnScreen();
 
-        scale_font(m_font_version, 1.65f); // only scale this one since it hasnt a preloaded font like Label::Body_24;
+        scale_font(m_font_version, 1.35f); // only scale this one since it hasnt a preloaded font like Label::Body_24;
 
-        m_bg_color = StateColor::darkModeColorFor(wxColour("#FFFFFF"));
-        m_fg_color = StateColor::darkModeColorFor(wxColour("#6B6A6A"));
-        m_progress_bg_color = StateColor::darkModeColorFor(wxColour("#DFDFDF"));
-        m_progress_fg_color = StateColor::darkModeColorFor(wxColour("#EA7317"));
-        m_progress_h = FromDIP(6);
-        bool dark_mode = m_fg_color != wxColour("#6B6A6A");
-        wxSize sz  = m_window->GetClientSize();
+        // Studio dos Mochileiros 1.12.05 - abertura 6B, a escolhida pelo Hugo (17/12/2026): fundo laranja da Mochila de
+        // Nerd, o escudo e o nome no meio e uma faixa preta embaixo com a versão, o que está carregando e a barra.
+        m_bg_color = wxColour("#F07A10");
+        m_fg_color = wxColour("#FFFFFF");
+        m_progress_bg_color = wxColour("#2A2E36");
+        m_progress_fg_color = wxColour("#F07A10");
+        m_progress_h = FromDIP(5);
         BitmapCache bmp_cache;
-        m_logo_bmp = *bmp_cache.load_svg(dark_mode ? "splash_logo_dark" : "splash_logo", sz.GetWidth(), sz.GetHeight());
+        const int alto_logo = FromDIP(150);
+        if (wxBitmap* logo = bmp_cache.load_svg("studio_logo", alto_logo * 815 / 1024, alto_logo))
+            m_logo_bmp = *logo;
 
         m_window->Bind(wxEVT_PAINT, &SplashScreen::OnPaint, this);
         m_window->Refresh();
@@ -505,33 +507,49 @@ public:
 
         dc.SetBackground(wxBrush(m_bg_color));
         dc.Clear();
-        if (m_logo_bmp.IsOk())
-            dc.DrawBitmap(m_logo_bmp, 0, 0, true);
+        const int faixa_h = FromDIP(78);
+        const int topo_h  = c_sz.GetHeight() - faixa_h;
 
-        wxRect rc = wxRect(0, 0, c_sz.GetWidth(), 0);
+        // Escudo e nome, centralizados na parte laranja
+        int x = (c_sz.GetWidth() - (m_logo_bmp.IsOk() ? m_logo_bmp.GetWidth() : 0)) / 2;
+        int y = FromDIP(26);
+        if (m_logo_bmp.IsOk()) {
+            dc.DrawBitmap(m_logo_bmp, x, y, true);
+            y += m_logo_bmp.GetHeight() + FromDIP(10);
+        }
+        wxFont titulo = m_font_version.Bold();
+        dc.SetFont(titulo);
         dc.SetTextForeground(m_fg_color);
-
-        dc.SetFont(m_font_version);
-        rc.y      = c_sz.GetHeight() * 0.72;
-        rc.height = dc.GetTextExtent(m_text_version).GetHeight();
-        dc.DrawLabel(m_text_version, rc, wxALIGN_CENTER);
-
+        wxRect rc(0, y, c_sz.GetWidth(), dc.GetTextExtent(m_text_titulo).GetHeight());
+        dc.DrawLabel(m_text_titulo, rc, wxALIGN_CENTER);
         dc.SetFont(m_font_action);
-        rc.y      = c_sz.GetHeight() * 0.85;
-        rc.height = dc.GetTextExtent(m_text_action).GetHeight();
-        dc.DrawLabel(m_text_action, rc, wxALIGN_CENTER);
+        dc.SetTextForeground(wxColour(255, 236, 214));
+        rc.y += rc.height + FromDIP(2);
+        rc.height = dc.GetTextExtent(m_text_sub).GetHeight();
+        if (rc.y + rc.height < topo_h)
+            dc.DrawLabel(m_text_sub, rc, wxALIGN_CENTER);
 
-        const wxRect progress_rc(0, c_sz.GetHeight() - m_progress_h, c_sz.GetWidth(), m_progress_h);
-                
+        // A faixa preta: barra fina em cima, a versão à esquerda e o que está carregando à direita
         dc.SetPen(*wxTRANSPARENT_PEN);
+        dc.SetBrush(wxBrush(wxColour("#0F1114")));
+        dc.DrawRectangle(0, topo_h, c_sz.GetWidth(), faixa_h);
         dc.SetBrush(wxBrush(m_progress_bg_color));
-        dc.DrawRectangle(progress_rc);
-
-        const int fill_width = progress_rc.GetWidth() * m_progress * 0.01;
+        dc.DrawRectangle(0, topo_h, c_sz.GetWidth(), m_progress_h);
+        const int fill_width = c_sz.GetWidth() * m_progress * 0.01;
         if (fill_width > 0) {
             dc.SetBrush(wxBrush(m_progress_fg_color));
-            dc.DrawRectangle(0, progress_rc.GetTop(), fill_width, m_progress_h);
+            dc.DrawRectangle(0, topo_h, fill_width, m_progress_h);
         }
+        const int margem = FromDIP(22);
+        dc.SetFont(m_font_version.Bold());
+        dc.SetTextForeground(wxColour("#FFFFFF"));
+        const wxString versao = wxString::FromUTF8("Versão ") + m_text_version;
+        const wxSize tv = dc.GetTextExtent(versao);
+        dc.DrawText(versao, margem, topo_h + (faixa_h - tv.GetHeight()) / 2);
+        dc.SetFont(m_font_action);
+        dc.SetTextForeground(wxColour("#A4ADBD"));
+        const wxSize ta = dc.GetTextExtent(m_text_action);
+        dc.DrawText(m_text_action, c_sz.GetWidth() - margem - ta.GetWidth(), topo_h + (faixa_h - ta.GetHeight()) / 2);
     }
 
     void SetText(const wxString& text, int progress)
@@ -584,7 +602,9 @@ private:
     wxColour m_progress_bg_color;
     wxColour m_progress_fg_color;
 
-    wxString m_text_version = GUI_App::format_display_version();
+    wxString m_text_version = wxString::FromUTF8(GUI_App::studio_versao_na_tela().c_str());
+    wxString m_text_titulo  = wxString::FromUTF8("Studio dos Mochileiros");
+    wxString m_text_sub     = wxString::FromUTF8("Mochila de Nerd 3D");
     wxString m_text_action  = _L("Loading configuration") + dots;
     int      m_progress     = 0;
     int      m_progress_h   = 6;
@@ -1143,7 +1163,8 @@ void GUI_App::post_init()
                 this->preset_updater->sync(http_url, language, network_ver, sys_preset ? preset_bundle : nullptr);
             }
 
-            this->check_new_version_sf();
+            // Studio dos Mochileiros 1.12.05: a versão nova vem de Plataformas no portal, com Baixar e instalar
+            this->studio_procurar_versao_nova(false);
             if (!cw_showed)
                 this->check_legacy_user_filament_presets(false);
             const auto cloud_provider = get_printer_cloud_provider();

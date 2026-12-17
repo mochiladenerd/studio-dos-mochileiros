@@ -616,7 +616,7 @@ std::vector<NativeCommand> build_command_catalog()
         return AppActionRunResult{AppActionRunResult::Level::Success};
     });
     add_with_icon("help_check_updates", L("Check for Updates"), L("Help"), "refresh", [](const std::string&) {
-        wxGetApp().check_new_version_sf(true, 1);
+        wxGetApp().studio_procurar_versao_nova(true);   // Studio dos Mochileiros 1.12.05
         return AppActionRunResult{AppActionRunResult::Level::Success};
     });
     add_with_icon("help_about", L("About OrcaSlicer"), L("Help"), "OrcaSlicer_gradient_circle", [](const std::string&) {

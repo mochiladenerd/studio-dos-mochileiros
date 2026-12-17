@@ -156,6 +156,8 @@
 #include "slic3r/plugin/host/PluginPages.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "StudioFarmDialog.hpp"
+#include "StudioOrdemDialog.hpp"
+#include <wx/timer.h>
 #include <wx/defs.h>
 #include <cassert>
 #include <wx/display.h>
@@ -2354,6 +2356,79 @@ wxBoxSizer* MainFrame::create_side_tools()
     sizer->Add(slice_panel);
     sizer->Add(FromDIP(15), 0, 0, 0, 0);
     sizer->Add(print_panel);
+
+    // Studio dos Mochileiros 1.12.05 (Hugo, 17/12/2026: "colocarmos do lado um Mochila de Nerd, e lá ter as
+    // particularidades dos envios"): o Imprimir placa fica o do Orca, e o que é da Fábrica (Imprimir agora, Nova ordem
+    // de serviço, Juntar a uma ordem) vai por este botão. À direita, a versão do Studio e, quando o portal tiver uma
+    // mais nova, o botão "Versão nova".
+    {
+        auto* mochila_panel = new wxPanel(this, wxID_ANY);
+        mochila_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#3B4446")));
+        m_studio_mochila_btn = new SideButton(mochila_panel, wxString::FromUTF8("Mochila de Nerd ▾"), "");
+        StateColor laranja(std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed),
+                           std::pair<wxColour, int>(wxColour(250, 145, 50), StateColor::Hovered),
+                           std::pair<wxColour, int>(wxColour(240, 122, 16), StateColor::Normal));
+        m_studio_mochila_btn->SetBackgroundColor(laranja);
+        m_studio_mochila_btn->SetBorderColor(laranja);
+        m_studio_mochila_btn->SetTextLayout(SideButton::EHorizontalOrientation::HO_Left, FromDIP(15));
+        m_studio_mochila_btn->SetCornerRadius(FromDIP(12));
+        m_studio_mochila_btn->SetExtraSize(wxSize(FromDIP(38), FromDIP(10)));
+        m_studio_mochila_btn->SetMinSize(wxSize(-1, FromDIP(24)));
+        m_studio_mochila_btn->SetToolTip(wxString::FromUTF8("Imprimir agora, Nova ordem de serviço e Juntar a uma ordem, pela Fila da Farm do portal"));
+        m_studio_mochila_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+            wxMenu menu;
+            const int id_agora = wxWindow::NewControlId(), id_nova = wxWindow::NewControlId(), id_juntar = wxWindow::NewControlId();
+            menu.Append(id_agora, wxString::FromUTF8("Imprimir agora - uma impressora do portal, no topo da fila"));
+            menu.Append(id_nova, wxString::FromUTF8("Nova ordem de serviço - entra na Fila da Farm"));
+            menu.Append(id_juntar, wxString::FromUTF8("Juntar a uma ordem aberta - põe esta placa numa OP da fila"));
+            menu.Bind(wxEVT_MENU, [this, id_agora, id_juntar](wxCommandEvent& e) {
+                const int modo = e.GetId() == id_agora ? 0 : e.GetId() == id_juntar ? 2 : 1;
+                CallAfter([this, modo]() { studio_abrir_mochila(modo); });
+            });
+            m_studio_mochila_btn->PopupMenu(&menu, 0, m_studio_mochila_btn->GetSize().GetHeight());
+        });
+        auto* mochila_sizer = new wxBoxSizer(wxHORIZONTAL);
+        mochila_sizer->Add(m_studio_mochila_btn, 0, wxALIGN_CENTER_VERTICAL);
+        mochila_panel->SetSizer(mochila_sizer);
+        sizer->Add(FromDIP(10), 0, 0, 0, 0);
+        sizer->Add(mochila_panel, 0, wxALIGN_CENTER_VERTICAL);
+
+        m_studio_versao_txt = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(("v" + GUI_App::studio_versao_na_tela()).c_str()));
+        m_studio_versao_txt->SetForegroundColour(wxColour(200, 200, 200));
+        m_studio_versao_txt->SetToolTip(wxString::FromUTF8("A versão do Studio dos Mochileiros. Ajuda > Procurar atualizações confere no portal."));
+        sizer->Add(FromDIP(10), 0, 0, 0, 0);
+        sizer->Add(m_studio_versao_txt, 0, wxALIGN_CENTER_VERTICAL);
+        m_studio_versao_btn = new SideButton(this, wxString::FromUTF8("Versão nova"), "");
+        m_studio_versao_btn->SetBackgroundColor(laranja);
+        m_studio_versao_btn->SetBorderColor(laranja);
+        m_studio_versao_btn->SetCornerRadius(FromDIP(12));
+        m_studio_versao_btn->SetExtraSize(wxSize(FromDIP(20), FromDIP(10)));
+        m_studio_versao_btn->SetMinSize(wxSize(-1, FromDIP(24)));
+        m_studio_versao_btn->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_procurar_versao_nova(true); });
+        m_studio_versao_btn->Hide();
+        sizer->Add(FromDIP(8), 0, 0, 0, 0);
+        sizer->Add(m_studio_versao_btn, 0, wxALIGN_CENTER_VERTICAL);
+
+        // De 6 em 6 horas confere de novo (quem deixa o Studio aberto dias também fica sabendo)
+        m_studio_timer_versao = new wxTimer(this);
+        Bind(wxEVT_TIMER, [](wxTimerEvent&) { wxGetApp().studio_procurar_versao_nova(false); }, m_studio_timer_versao->GetId());
+        m_studio_timer_versao->Start(6 * 3600 * 1000);
+        // Placa ainda não fatiada: fatia e abre a janela quando o fatiamento terminar
+        m_studio_timer_fatiar = new wxTimer(this);
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+            PartPlate* plate = m_plater ? m_plater->get_partplate_list().get_curr_plate() : nullptr;
+            if (plate && plate->is_slice_result_ready_for_print()) {
+                m_studio_timer_fatiar->Stop();
+                const int modo = m_studio_modo_pendente;
+                m_studio_modo_pendente = -1;
+                if (modo >= 0)
+                    studio_abrir_mochila(modo);
+            } else if (++m_studio_espera_fatiar > 1200) {   // 10 minutos
+                m_studio_timer_fatiar->Stop();
+                m_studio_modo_pendente = -1;
+            }
+        }, m_studio_timer_fatiar->GetId());
+    }
     sizer->Add(FromDIP(19), 0, 0, 0, 0);
 
     sizer->Layout();
@@ -2971,7 +3046,7 @@ wxMenu* MainFrame::generate_help_menu()
     // Check New Version
     append_menu_item(helpMenu, wxID_ANY, _L("Check for Updates"), _L("Check for Updates"),
         [](wxCommandEvent&) {
-            wxGetApp().check_new_version_sf(true, 1);
+            wxGetApp().studio_procurar_versao_nova(true);   // Studio dos Mochileiros 1.12.05
         }, "", nullptr, []() {
             return true;
         });
@@ -4956,6 +5031,40 @@ void SettingsDialog::on_dpi_changed(const wxRect& suggested_rect)
     Refresh();
 }
 
+
+// Studio dos Mochileiros 1.12.05: abre a janela do botão Mochila de Nerd; placa sem fatiar é fatiada antes e a
+// janela abre sozinha quando o fatiamento terminar.
+void MainFrame::studio_abrir_mochila(int modo)
+{
+    if (!m_plater)
+        return;
+    PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
+    const bool todas = m_plater->get_preview_canvas3D() && m_plater->get_preview_canvas3D()->is_all_plates_selected();
+    if (todas) {
+        MessageDialog dlg(this, wxString::FromUTF8("Escolha uma placa só para mandar pela Mochila de Nerd."),
+                          wxString::FromUTF8("Mochila de Nerd"), wxOK | wxICON_INFORMATION);
+        dlg.ShowModal();
+        return;
+    }
+    if (plate && plate->is_slice_result_ready_for_print()) {
+        StudioOrdemDialog::abrir(m_plater, (StudioOrdemDialog::Modo) modo);
+        return;
+    }
+    m_studio_modo_pendente = modo;
+    m_studio_espera_fatiar = 0;
+    wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_PLATE));
+    m_tabpanel->SelectPageByName(TAB_ID_PREVIEW);
+    m_studio_timer_fatiar->Start(500);
+}
+
+void MainFrame::studio_mostrar_versao_nova(const std::string& versao)
+{
+    if (!m_studio_versao_btn)
+        return;
+    m_studio_versao_btn->SetLabel(wxString::FromUTF8(("Versão nova: " + versao).c_str()));
+    m_studio_versao_btn->Show();
+    Layout();
+}
 
 } // GUI
 } // Slic3r

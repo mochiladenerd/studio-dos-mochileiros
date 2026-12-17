@@ -533,6 +533,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/StudioAjustesPanel.hpp
     GUI/StudioLoteDialog.cpp
     GUI/StudioLoteDialog.hpp
+    GUI/StudioOrdemDialog.cpp
+    GUI/StudioOrdemDialog.hpp
     GUI/SelectMachine.hpp
     GUI/PrePrintChecker.hpp
     GUI/PrePrintChecker.cpp
