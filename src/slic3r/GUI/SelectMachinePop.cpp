@@ -57,6 +57,7 @@
 
 #include "DeviceCore/DevManager.h"
 #include "slic3r/Utils/NetworkAgent.hpp"
+#include "StudioHoras.hpp"
 #include <wx/textctrl.h>
 
 namespace Slic3r { namespace GUI {
@@ -204,6 +205,12 @@ void MachineObjectPanel::doRender(wxDC &dc)
         dev_name = from_u8(m_info->get_dev_name());
         if (!m_info->studio_codigo.empty() && m_info->studio_codigo != m_info->get_dev_name())
             studio_codigo = from_u8(m_info->studio_codigo);
+        // 1.12.08: as horas impressas (histórico da nuvem Bambu) na linha de baixo
+        if (!m_info->studio_do_portal) {
+            const std::string horas = StudioHoras::texto(m_info->get_dev_id());
+            if (!horas.empty())
+                studio_codigo = studio_codigo.empty() ? from_u8(horas) : studio_codigo + " - " + from_u8(horas);
+        }
 
          if (m_state == PrinterState::IN_LAN) {
              dev_name += _L("(LAN)");
@@ -316,6 +323,11 @@ void MachineObjectPanel::update_machine_info(MachineObject *info, bool is_my_dev
         if (!info->get_dev_id().empty()) dica += "\nSérie: " + info->get_dev_id();
         const std::string origem = studio_origem_da_impressora(info);
         dica += "\nVem de: " + origem.substr(origem.find('|') + 1);
+        if (!info->studio_do_portal) {
+            StudioHoras::pedir(info->get_dev_id());
+            const std::string horas = StudioHoras::texto(info->get_dev_id());
+            if (!horas.empty()) dica += "\nImpressas: " + horas + " (" + StudioHoras::fonte(info->get_dev_id()) + ")";
+        }
         SetToolTip(wxString::FromUTF8(dica.c_str()));
     }
     Refresh();

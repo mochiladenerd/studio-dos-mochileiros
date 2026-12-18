@@ -2420,8 +2420,17 @@ wxBoxSizer* MainFrame::create_side_tools()
 
         // De 6 em 6 horas confere de novo (quem deixa o Studio aberto dias também fica sabendo)
         m_studio_timer_versao = new wxTimer(this);
-        Bind(wxEVT_TIMER, [](wxTimerEvent&) { wxGetApp().studio_procurar_versao_nova(false); }, m_studio_timer_versao->GetId());
+        // 1.12.08: junto, os Ajustes do Nerd novos; a primeira conferência é 1 minuto depois de abrir (dá tempo de entrar)
+        Bind(wxEVT_TIMER, [](wxTimerEvent&) {
+            wxGetApp().studio_procurar_versao_nova(false);
+            wxGetApp().studio_conferir_ajustes_novos(false);
+        }, m_studio_timer_versao->GetId());
         m_studio_timer_versao->Start(6 * 3600 * 1000);
+        {
+            auto* primeira = new wxTimer(this);
+            Bind(wxEVT_TIMER, [](wxTimerEvent&) { wxGetApp().studio_conferir_ajustes_novos(false); }, primeira->GetId());
+            primeira->StartOnce(60 * 1000);
+        }
         // Placa ainda não fatiada: fatia e abre a janela quando o fatiamento terminar
         m_studio_timer_fatiar = new wxTimer(this);
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {

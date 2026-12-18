@@ -675,6 +675,11 @@ public:
                                         std::function<void(bool, std::string)> fim);
     // 1.12.05: a versão publicada em Plataformas; `pela_pessoa` mostra também "você está na mais nova".
     void            studio_procurar_versao_nova(bool pela_pessoa);
+    // 1.12.08: avisa quando o portal tem Ajustes do Nerd novos ou de versão maior (Hugo, 18/12/2026)
+    void            studio_conferir_ajustes_novos(bool pela_pessoa);
+    void            studio_avisar_ajustes_novos();
+    std::string     studio_resumo_dos_ajustes() const;
+    bool            m_studio_ajustes_pela_pessoa{false};
     void            studio_baixar_versao(const std::string& url, const std::string& versao);
     static std::string studio_versao_na_tela();   // "1.12.05"
     std::string     studio_versao_nova;

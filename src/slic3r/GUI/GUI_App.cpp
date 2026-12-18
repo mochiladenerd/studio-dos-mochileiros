@@ -7264,6 +7264,7 @@ void GUI_App::studio_ajustes_listar()
                 }
                 studio_para_a_pagina_inicial(j.dump());
                 studio_avisar_painel_de_ajustes();
+                studio_avisar_ajustes_novos();
             });
         })
         .on_error([this](std::string, std::string, unsigned status) {
