@@ -334,6 +334,9 @@ struct StaticBambuLib
     static void release();
 };
 
+#include "StudioMarcas.hpp"
+#include "StudioMochilaPanel.hpp"
+
 namespace Slic3r {
 namespace GUI {
 
@@ -6310,6 +6313,11 @@ void GUI_App::on_user_login(wxCommandEvent &evt)
     // check privacy before handle
     check_privacy_version(online_login, provider);
     check_track_enable();
+    // 1.12.09: guarda cada conta Bambu que entra, para trocar entre elas na aba Mochila de Nerd 3D
+    if (provider == BBL_CLOUD_PROVIDER) {
+        StudioMarcas::bambu_guardar_a_ativa();
+        StudioMochilaPanel::avisar();
+    }
 }
 
 bool GUI_App::is_studio_active()

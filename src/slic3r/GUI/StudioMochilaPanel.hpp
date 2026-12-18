@@ -155,6 +155,15 @@ private:
     wxStaticText* m_contas_impressoras{nullptr};
     wxButton*     m_bambu_ligar{nullptr};
     wxButton*     m_bambu_desligar{nullptr};
+    // 1.12.09: as listas que mudam (contas Bambu, contas Anycubic, impressoras das outras marcas)
+    wxPanel*      m_contas_painel{nullptr};
+    wxBoxSizer*   m_bambu_contas{nullptr};
+    wxBoxSizer*   m_any_contas{nullptr};
+    wxBoxSizer*   m_rede_lista{nullptr};
+    wxStaticText* m_marcas_resumo{nullptr};
+    void ligar_anycubic();
+    void ligar_impressora();
+    void outra_conta_bambu();
     wxStaticText* m_versao{nullptr};
     wxStaticText* m_versao_situacao{nullptr};
     wxStaticText* m_ajustes{nullptr};

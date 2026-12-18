@@ -539,6 +539,8 @@ set(SLIC3R_GUI_SOURCES
     GUI/StudioMochilaPanel.hpp
     GUI/StudioHoras.cpp
     GUI/StudioHoras.hpp
+    GUI/StudioMarcas.cpp
+    GUI/StudioMarcas.hpp
     GUI/SelectMachine.hpp
     GUI/PrePrintChecker.hpp
     GUI/PrePrintChecker.cpp

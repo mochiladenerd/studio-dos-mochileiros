@@ -1,6 +1,8 @@
 #include "StudioMochilaPanel.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +22,10 @@
 #include <wx/gauge.h>
 #include <wx/image.h>
 #include <wx/listbox.h>
+#include <wx/choicdlg.h>
+#include <wx/radiobox.h>
+#include <wx/textctrl.h>
+#include <wx/progdlg.h>
 #include <wx/notebook.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
@@ -37,6 +43,7 @@
 #include <miniz.h>
 
 #include "GUI.hpp"
+#include "StudioMarcas.hpp"
 #include "GUI_App.hpp"
 #include "MainFrame.hpp"
 #include "MsgDialog.hpp"
@@ -556,6 +563,27 @@ std::string maiusculas(std::string s)
     return s;
 }
 
+std::string situacao_da_marca(const StudioMarcas::Impressora& m)
+{
+    if (m.situacao == "imprimindo") return "imprimindo " + std::to_string(int(m.progresso)) + "%";
+    if (m.situacao == "pausada") return "pausada " + std::to_string(int(m.progresso)) + "%";
+    if (m.situacao == "desligada") return "desligada ou sem sinal";
+    if (m.situacao == "terminou") return "terminou";
+    if (m.situacao == "erro") return "com erro";
+    if (m.situacao == "sem_leitura") return "manda arquivo (a marca não passa a situação)";
+    return "livre";
+}
+
+bool eh_marca(const std::string& chave) { return chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0; }
+
+bool marca_da_chave(const std::string& chave, StudioMarcas::Impressora& saida)
+{
+    if (!eh_marca(chave)) return false;
+    for (const auto& m : StudioMarcas::impressoras())
+        if (m.chave == chave) { saida = m; return true; }
+    return false;
+}
+
 class StudioMandarDialog : public wxDialog
 {
 public:
@@ -650,8 +678,19 @@ public:
             m_ids.push_back(obj->get_dev_id());
             m_lista->Append(tx(nome_da_impressora(obj) + " - " + situacao_da_impressora(obj)));
         }
-        if (!fora.empty())
-            m_fora->SetLabel(tx("Não servem para este arquivo: " + fora + "."));
+        // 1.12.09: Anycubic e as outras marcas (o Studio não sabe o modelo delas pelo arquivo: a pessoa confere)
+        bool tem_marca = false;
+        for (const auto& m : StudioMarcas::impressoras()) {
+            if (m.chave == preferida) sel = (int) m_ids.size();
+            m_ids.push_back(m.chave);
+            m_lista->Append(tx(m.nome + " - " + m.marca + " - " + situacao_da_marca(m)));
+            tem_marca = true;
+        }
+        std::string aviso;
+        if (!fora.empty()) aviso = "Não servem para este arquivo: " + fora + ".";
+        if (tem_marca)
+            aviso += std::string(aviso.empty() ? "" : "\n") + "Anycubic e outras marcas aparecem todas: confira se o arquivo foi fatiado para a escolhida.";
+        if (!aviso.empty()) m_fora->SetLabel(tx(aviso));
         if (m_ids.empty()) {
             m_lista->Append(tx(m_item.modelo_id.empty() ? "Nenhuma impressora deste computador ligada."
                                                         : "Nenhuma " + StudioMochilaPanel::nome_do_modelo(m_item.modelo_id) +
@@ -676,6 +715,7 @@ public:
     std::string mandar()
     {
         const std::string dev_id = escolhida();
+        if (dev_id.rfind("ANYC", 0) == 0 || dev_id.rfind("REDE", 0) == 0) return mandar_marca(dev_id);
         MachineObject* obj = impressora(dev_id);
         if (!obj) return "A impressora não está mais ligada a este computador.";
         if (!obj->is_online()) return nome_da_impressora(obj) + " está desligada ou sem sinal.";
@@ -778,11 +818,66 @@ public:
     }
 
 private:
+    // Anycubic e as outras marcas: o G-code da placa sai do arquivo da fila e vai pela nuvem ou pela rede, num fio à parte.
+    std::string mandar_marca(const std::string& chave)
+    {
+        std::string nome_imp = chave;
+        bool ao_vivo = false;
+        for (const auto& m : StudioMarcas::impressoras()) {
+            if (m.chave != chave) continue;
+            nome_imp = m.nome;
+            ao_vivo  = m.ao_vivo;
+            if (m.situacao == "desligada") return m.nome + " está desligada ou sem sinal.";
+            if (m.situacao == "imprimindo" || m.situacao == "pausada") return m.nome + " está imprimindo agora.";
+        }
+        boost::system::error_code ec;
+        if (!fs::exists(m_item.arquivo, ec)) return "O arquivo desta placa não está mais na pasta da fila.";
+        auto itens = StudioMochilaPanel::ler();
+        for (auto& x : itens)
+            if (x.id == m_item.id) {
+                x.situacao        = "mandando";
+                x.erro.clear();
+                x.terminou_em.clear();
+                x.impressora_id   = chave;
+                x.impressora_nome = nome_imp;
+                x.mandado_em      = agora_na_tela();
+            }
+        StudioMochilaPanel::gravar(itens);
+        vistos_imprimindo().erase(m_item.id);
+        const std::string id = m_item.id, arquivo = m_item.arquivo, nome = m_item.nome;
+        const int placa = m_item.placa;
+        std::thread([=]() {
+            std::string texto;
+            const bool ok = StudioMarcas::mandar(chave, arquivo, placa, nome, texto);
+            wxGetApp().CallAfter([=]() { StudioMochilaPanel::marcar(id, ok ? (ao_vivo ? "imprimindo" : "enviada") : "erro", ok ? "" : texto); });
+        }).detach();
+        return "";
+    }
+
     void montar_cores()
     {
         m_cores->Clear(true);
         m_escolhas.clear();
-        MachineObject* obj = impressora(escolhida());
+        const std::string chave = escolhida();
+        const bool marca = chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
+        m_nivelar->Show(!marca);
+        m_timelapse->Show(!marca);
+        m_fluxo->Show(!marca);
+        if (marca) {
+            m_bandejas.clear();
+            m_titulo_cores->SetLabel(tx("Cores do arquivo"));
+            auto* t = new wxStaticText(this, wxID_ANY, tx(chave.rfind("ANYC", 0) == 0
+                                                              ? "Cada cor vai para o slot da ACE de mesmo material e cor mais perto."
+                                                              : "Vai o filamento que está na impressora."));
+            t->Wrap(FromDIP(320));
+            m_cores->Add(t);
+            m_cores->AddSpacer(1);
+            m_cores->AddSpacer(1);
+            Layout();
+            Fit();
+            return;
+        }
+        MachineObject* obj = impressora(chave);
         m_bandejas = bandejas(obj);
         if (m_item.filamentos.empty()) {
             m_cores->Add(new wxStaticText(this, wxID_ANY, tx("Este arquivo não diz as cores: vai o que está na impressora.")));
@@ -880,7 +975,15 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     SetSizer(principal);
 
     m_vigia = new wxTimer(this);
-    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { vigiar(); }, m_vigia->GetId());
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+        bool precisa = IsShownOnScreen() || (m_aviso_livre && m_aviso_livre->GetValue());
+        for (const auto& it : m_itens)
+            if (eh_marca(it.impressora_id) && (it.situacao == "imprimindo" || it.situacao == "mandando")) precisa = true;
+        if (precisa) StudioMarcas::atualizar_em_segundo_plano();
+        vigiar();
+    }, m_vigia->GetId());
+    StudioMarcas::quando_mudar([]() { StudioMochilaPanel::avisar(); });
+    StudioMarcas::atualizar_em_segundo_plano();
     m_vigia->Start(10000);
     m_vivo = new wxTimer(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
@@ -997,6 +1100,16 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
     m_det_pausar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         const int i = posicao(m_escolhido);
         if (i < 0) return;
+        StudioMarcas::Impressora mc;
+        if (marca_da_chave(m_itens[i].impressora_id, mc)) {
+            const std::string chave = mc.chave, acao = mc.situacao == "pausada" ? "continuar" : "pausar";
+            std::thread([chave, acao]() {
+                std::string texto;
+                if (!StudioMarcas::comando(chave, acao, texto))
+                    wxGetApp().CallAfter([texto]() { MessageDialog(wxGetApp().mainframe, tx(texto), tx("Impressora"), wxOK).ShowModal(); });
+            }).detach();
+            return;
+        }
         MachineObject* obj = impressora(m_itens[i].impressora_id);
         if (!obj) return;
         if (obj->is_in_printing_pause()) obj->command_task_resume();
@@ -1006,6 +1119,21 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
     m_det_parar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         const int i = posicao(m_escolhido);
         if (i < 0) return;
+        StudioMarcas::Impressora mc;
+        if (marca_da_chave(m_itens[i].impressora_id, mc)) {
+            MessageDialog dlg(this, tx("Parar a impressão em " + mc.nome + "? Ela não volta de onde parou."), tx("Parar a impressão"),
+                              wxYES_NO | wxICON_WARNING);
+            dlg.SetButtonLabel(wxID_YES, tx("Parar"));
+            dlg.SetButtonLabel(wxID_NO, tx("Continuar imprimindo"));
+            if (dlg.ShowModal() != wxID_YES) return;
+            const std::string chave = mc.chave;
+            std::thread([chave]() {
+                std::string texto;
+                if (!StudioMarcas::comando(chave, "parar", texto))
+                    wxGetApp().CallAfter([texto]() { MessageDialog(wxGetApp().mainframe, tx(texto), tx("Impressora"), wxOK).ShowModal(); });
+            }).detach();
+            return;
+        }
         MachineObject* obj = impressora(m_itens[i].impressora_id);
         if (!obj) return;
         MessageDialog dlg(this, tx("Parar a impressão em " + nome_da_impressora(obj) + "? Ela não volta de onde parou."),
@@ -1054,18 +1182,24 @@ wxWindow* StudioMochilaPanel::montar_contas(wxWindow* pai)
     q_portal->Add(m_contas_portal, 0, wxALL, FromDIP(8));
     raiz->Add(q_portal, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
 
-    // Bambu
+    // Bambu (várias contas: uma ativa na nuvem por vez)
     auto* q_bambu = quadro("Bambu Lab");
     m_contas_bambu = new wxStaticText(p, wxID_ANY, wxEmptyString);
     q_bambu->Add(m_contas_bambu, 0, wxALL, FromDIP(8));
+    m_bambu_contas = new wxBoxSizer(wxVERTICAL);
+    q_bambu->Add(m_bambu_contas, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
     m_contas_impressoras = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_bambu->Add(m_contas_impressoras, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    q_bambu->Add(m_contas_impressoras, 0, wxALL, FromDIP(8));
     auto* bb = new wxBoxSizer(wxHORIZONTAL);
     m_bambu_ligar = new wxButton(p, wxID_ANY, tx("+ Ligar conta Bambu Lab"));
     m_bambu_ligar->SetBackgroundColour(LARANJA);
     m_bambu_ligar->SetForegroundColour(*wxWHITE);
-    m_bambu_ligar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_conta_bambu(); });
-    m_bambu_desligar = new wxButton(p, wxID_ANY, tx("Desligar conta Bambu Lab"));
+    m_bambu_ligar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        NetworkAgent* agente = wxGetApp().getAgent();
+        if (agente && agente->is_user_login(BBL_CLOUD_PROVIDER)) outra_conta_bambu();
+        else wxGetApp().studio_ligar_conta_bambu();
+    });
+    m_bambu_desligar = new wxButton(p, wxID_ANY, tx("Desligar a conta ativa"));
     m_bambu_desligar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_desligar_conta_bambu(); });
     auto* levar = new wxButton(p, wxID_ANY, tx("Levar para o portal (Fábrica)"));
     levar->SetToolTip(tx("Para quem tem a Fábrica: a conta passa a funcionar pelo portal, com Fila da Farm e ordens."));
@@ -1076,21 +1210,48 @@ wxWindow* StudioMochilaPanel::montar_contas(wxWindow* pai)
     q_bambu->Add(bb, 0, wxALL, FromDIP(8));
     raiz->Add(q_bambu, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
 
-    // Outras
-    auto* q_outras = quadro("Anycubic e impressoras na rede");
-    q_outras->Add(new wxStaticText(p, wxID_ANY, tx("Anycubic com a conta neste computador e as outras marcas (Snapmaker, Creality, "
-                                                    "Flashforge, Wondermaker, Elegoo, Prusa e Klipper) chegam na próxima versão.")),
-                  0, wxALL, FromDIP(8));
+    // Anycubic (várias contas, pela nuvem da Anycubic, só neste computador)
+    auto* q_any = quadro("Anycubic");
+    auto* any_txt = new wxStaticText(p, wxID_ANY, tx("Pela nuvem da Anycubic: dá para ligar várias contas. A senha não fica guardada, "
+                                                     "só o acesso que a Anycubic devolve."));
+    any_txt->SetForegroundColour(CINZA);
+    q_any->Add(any_txt, 0, wxALL, FromDIP(8));
+    m_any_contas = new wxBoxSizer(wxVERTICAL);
+    q_any->Add(m_any_contas, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
+    auto* ba = new wxBoxSizer(wxHORIZONTAL);
+    auto* any = new wxButton(p, wxID_ANY, tx("+ Ligar conta Anycubic"));
+    any->SetBackgroundColour(LARANJA);
+    any->SetForegroundColour(*wxWHITE);
+    any->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ligar_anycubic(); });
+    auto* any_portal = new wxButton(p, wxID_ANY, tx("Ligar no portal (Fábrica)"));
+    any_portal->SetToolTip(tx("Para quem tem a Fábrica: a conta fica no portal e as impressoras entram na Fila da Farm."));
+    any_portal->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_anycubic_no_portal(); });
+    ba->Add(any, 0, wxRIGHT, FromDIP(6));
+    ba->Add(any_portal, 0);
+    q_any->Add(ba, 0, wxALL, FromDIP(8));
+    raiz->Add(q_any, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
+
+    // Outras marcas
+    auto* q_outras = quadro("Outras marcas - Snapmaker, Creality, Flashforge, Wondermaker, Elegoo, Prusa e Klipper");
+    m_marcas_resumo = new wxStaticText(p, wxID_ANY, tx("Pela nuvem quando a marca tem uma aberta (Prusa Connect, Obico); senão, pela rede local."));
+    m_marcas_resumo->SetForegroundColour(CINZA);
+    q_outras->Add(m_marcas_resumo, 0, wxALL, FromDIP(8));
+    m_rede_lista = new wxBoxSizer(wxVERTICAL);
+    q_outras->Add(m_rede_lista, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
     auto* bo = new wxBoxSizer(wxHORIZONTAL);
-    auto* any = new wxButton(p, wxID_ANY, tx("+ Ligar conta Anycubic no portal"));
-    any->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_anycubic_no_portal(); });
-    auto* rede = new wxButton(p, wxID_ANY, tx("+ Impressora na rede (IP)"));
+    auto* ligar = new wxButton(p, wxID_ANY, tx("+ Ligar impressora"));
+    ligar->SetBackgroundColour(LARANJA);
+    ligar->SetForegroundColour(*wxWHITE);
+    ligar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ligar_impressora(); });
+    auto* rede = new wxButton(p, wxID_ANY, tx("Cadastro avançado do Orca"));
+    rede->SetToolTip(tx("O cadastro de impressora física do próprio Orca, para casos que o + Ligar impressora não cobre."));
     rede->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_impressora_na_rede(); });
-    bo->Add(any, 0, wxRIGHT, FromDIP(6));
+    bo->Add(ligar, 0, wxRIGHT, FromDIP(6));
     bo->Add(rede, 0);
     q_outras->Add(bo, 0, wxALL, FromDIP(8));
     raiz->Add(q_outras, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
 
+    m_contas_painel = p;
     p->SetSizer(raiz);
     return p;
 }
@@ -1166,6 +1327,26 @@ void StudioMochilaPanel::atualizar()
     FitInside();
 }
 
+// Uma linha de conta ou impressora com botões à direita. Os botões agem depois do clique (CallAfter), porque a lista
+// pode ser remontada pelo que eles fazem.
+static void linha_com_botoes(wxWindow* p, wxBoxSizer* alvo, const std::string& texto, const wxColour& cor,
+                             const std::vector<std::pair<std::string, std::function<void()>>>& botoes)
+{
+    auto* l = new wxBoxSizer(wxHORIZONTAL);
+    auto* t = new wxStaticText(p, wxID_ANY, tx(texto));
+    t->SetForegroundColour(cor);
+    t->Wrap(p->FromDIP(620));
+    l->Add(t, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, p->FromDIP(8));
+    for (const auto& b : botoes) {
+        auto* bt = new wxButton(p, wxID_ANY, tx(b.first), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+        auto faz = b.second;
+        bt->Bind(wxEVT_BUTTON, [faz](wxCommandEvent&) { wxGetApp().CallAfter(faz); });
+        l->Add(bt, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, p->FromDIP(4));
+    }
+    alvo->Add(l, 0, wxEXPAND | wxBOTTOM, p->FromDIP(4));
+}
+
+
 void StudioMochilaPanel::encher_contas()
 {
     NetworkAgent* agente = wxGetApp().getAgent();
@@ -1177,15 +1358,19 @@ void StudioMochilaPanel::encher_contas()
         m_contas_portal->SetLabel(tx("Não entrou. A fila e as impressoras deste computador funcionam sem o portal."));
     }
     const bool bambu = agente && agente->is_user_login(BBL_CLOUD_PROVIDER);
+    if (bambu) StudioMarcas::bambu_guardar_a_ativa();
+    const auto contas_b = StudioMarcas::contas_bambu();
     std::string b;
     if (bambu) {
         std::string quem = agente->get_user_name(BBL_CLOUD_PROVIDER);
-        b = "Ligada neste computador" + (quem.empty() ? std::string() : " (" + quem + ")") + ".";
+        b = "Conta ativa neste computador" + (quem.empty() ? std::string() : ": " + quem) + ".";
+        if (contas_b.size() > 1) b += " Uma conta fica ativa na nuvem por vez; troque com Usar esta.";
     } else {
-        b = "Não ligada. Ligue para ver e mandar para as suas impressoras Bambu daqui.";
+        b = contas_b.empty() ? "Não ligada. Ligue para ver e mandar para as suas impressoras Bambu daqui."
+                             : "Nenhuma conta ativa agora. Escolha uma abaixo.";
     }
     m_contas_bambu->SetLabel(tx(b));
-    m_bambu_ligar->Show(!bambu);
+    m_bambu_ligar->SetLabel(tx(bambu ? "+ Outra conta Bambu Lab" : "+ Ligar conta Bambu Lab"));
     m_bambu_desligar->Show(bambu);
     std::string imps;
     for (MachineObject* obj : impressoras_deste_computador()) {
@@ -1198,7 +1383,386 @@ void StudioMochilaPanel::encher_contas()
         if (!h.empty()) l += " - " + h;
         imps += l + "\n";
     }
-    m_contas_impressoras->SetLabel(tx(imps.empty() ? "Nenhuma impressora deste computador ainda." : imps));
+    m_contas_impressoras->SetLabel(tx(imps.empty() ? "Nenhuma impressora Bambu neste computador ainda." : imps));
+
+    // As linhas com botões só são remontadas quando o que mostram mudou
+    const auto contas_a = StudioMarcas::contas_anycubic();
+    const auto marcas_v = StudioMarcas::impressoras();
+    const auto rede     = StudioMarcas::na_rede();
+    std::string assinatura;
+    for (const auto& c : contas_b) assinatura += c.uid + (c.ativa ? "*" : "") + c.nome + "|";
+    for (const auto& c : contas_a) assinatura += std::to_string(c.id) + c.apelido + c.erro + "|";
+    for (const auto& m : marcas_v) assinatura += m.chave + m.situacao + std::to_string(int(m.progresso)) + m.horas + "|";
+    for (const auto& r : rede) assinatura += std::to_string(r.id) + r.nome + r.endereco + "|";
+    static std::string ultima;
+    static bool montado = false;
+    if (montado && assinatura == ultima) return;
+    montado = true;
+    ultima = assinatura;
+    wxWindow* p = m_contas_painel;
+    p->Freeze();
+    m_bambu_contas->Clear(true);
+    m_any_contas->Clear(true);
+    m_rede_lista->Clear(true);
+
+    for (const auto& c : contas_b) {
+        std::vector<std::pair<std::string, std::function<void()>>> bt;
+        const std::string uid = c.uid, nome = c.nome;
+        if (!c.ativa)
+            bt.push_back({"Usar esta", [uid]() {
+                std::string texto;
+                if (!StudioMarcas::bambu_usar(uid, texto)) {
+                    MessageDialog(wxGetApp().mainframe, tx(texto), tx("Conta Bambu Lab"), wxOK).ShowModal();
+                    wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
+                    auto* t = new wxTimer();
+                    t->Bind(wxEVT_TIMER, [t](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); t->Stop(); });
+                    t->StartOnce(1500);
+                }
+                StudioMochilaPanel::avisar();
+            }});
+        if (!c.ativa)
+            bt.push_back({"Esquecer", [uid]() { StudioMarcas::bambu_esquecer(uid); StudioMochilaPanel::avisar(); }});
+        linha_com_botoes(p, m_bambu_contas, (c.ativa ? "● " : "○ ") + (c.nome.empty() ? c.uid : c.nome) + (c.ativa ? " - ativa" : ""),
+                         c.ativa ? VERDE : CINZA, bt);
+    }
+
+    for (const auto& c : contas_a) {
+        int n = 0;
+        for (const auto& m : marcas_v)
+            if (m.de_onde == "Nuvem Anycubic - " + c.apelido) ++n;
+        std::string t = c.apelido + (c.email.empty() || c.email.find(c.apelido) == 0 ? "" : " (" + c.email + ")") + " - " +
+                        std::to_string(n) + (n == 1 ? " impressora" : " impressoras");
+        if (!c.erro.empty()) t += " - " + c.erro;
+        const int id = c.id;
+        const std::string apelido = c.apelido;
+        linha_com_botoes(p, m_any_contas, t, c.erro.empty() ? VERDE : VERMELHO,
+                         {{"Entrar de novo", [this]() { ligar_anycubic(); }},
+                          {"Desligar", [id, apelido]() {
+                               MessageDialog dlg(wxGetApp().mainframe, tx("Desligar a conta Anycubic " + apelido + " deste computador?"),
+                                                 tx("Anycubic"), wxYES_NO);
+                               dlg.SetButtonLabel(wxID_YES, tx("Desligar"));
+                               dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
+                               if (dlg.ShowModal() == wxID_YES) StudioMarcas::anycubic_sair(id);
+                           }}});
+    }
+    for (const auto& m : marcas_v) {
+        if (m.marca != "Anycubic") continue;
+        std::string t = "    " + m.nome + (m.modelo.empty() || m.modelo == m.nome ? "" : " (" + m.modelo + ")") + ": " + situacao_da_marca(m);
+        linha_com_botoes(p, m_any_contas, t, CINZA, {});
+    }
+
+    for (const auto& r : rede) {
+        std::string t = r.nome + " - " + r.marca + (r.modelo.empty() ? "" : " " + r.modelo) + " - " +
+                        (StudioMarcas::jeito_pela_nuvem(r.jeito) ? "nuvem " + StudioMarcas::texto_do_jeito(r.jeito)
+                                                                  : StudioMarcas::texto_do_jeito(r.jeito) + " " + r.endereco);
+        wxColour cor = CINZA;
+        for (const auto& m : marcas_v)
+            if (m.chave == "REDE" + std::to_string(r.id)) {
+                t += " - " + situacao_da_marca(m);
+                if (!m.horas.empty()) t += " - " + m.horas;
+                cor = m.situacao == "desligada" ? VERMELHO : VERDE;
+            }
+        const int id = r.id;
+        const std::string nome = r.nome;
+        linha_com_botoes(p, m_rede_lista, t, cor,
+                         {{"Tirar", [id, nome]() {
+                              MessageDialog dlg(wxGetApp().mainframe, tx("Tirar " + nome + " deste computador?"), tx("Impressora"), wxYES_NO);
+                              dlg.SetButtonLabel(wxID_YES, tx("Tirar"));
+                              dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
+                              if (dlg.ShowModal() == wxID_YES) StudioMarcas::tirar_na_rede(id);
+                          }}});
+    }
+    p->Layout();
+    p->Thaw();
+    Layout();
+    FitInside();
+}
+
+void StudioMochilaPanel::outra_conta_bambu()
+{
+    // Guarda o login da conta ativa para trocar de volta depois e abre o login da Bambu para a outra.
+    StudioMarcas::bambu_guardar_a_ativa();
+    MessageDialog dlg(this, tx("A conta ativa fica guardada neste computador: depois é só tocar em Usar esta para voltar a ela.\n\n"
+                               "O Studio sai da conta ativa e abre o login da Bambu para você entrar na outra."),
+                      tx("Outra conta Bambu Lab"), wxOK | wxCANCEL);
+    dlg.SetButtonLabel(wxID_OK, tx("Entrar em outra conta"));
+    if (dlg.ShowModal() != wxID_OK) return;
+    wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
+    auto* t = new wxTimer();
+    t->Bind(wxEVT_TIMER, [t](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); t->Stop(); });
+    t->StartOnce(1500);
+}
+
+void StudioMochilaPanel::ligar_anycubic()
+{
+    wxDialog dlg(this, wxID_ANY, tx("Ligar conta Anycubic"));
+    auto* raiz = new wxBoxSizer(wxVERTICAL);
+    const int b = FromDIP(14);
+    auto* t = new wxStaticText(&dlg, wxID_ANY, tx("Entre com a conta da Anycubic (a mesma do app e do Anycubic Slicer).\n"
+                                                  "A senha não fica guardada: o Studio guarda só o acesso, neste computador."));
+    raiz->Add(t, 0, wxALL, b);
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT, b);
+    auto* g = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
+    g->AddGrowableCol(1, 1);
+    auto* email = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(300), -1));
+    auto* senha = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
+    auto* apelido = new wxTextCtrl(&dlg, wxID_ANY);
+    apelido->SetHint(tx("ex.: Loja, Casa"));
+    g->Add(new wxStaticText(&dlg, wxID_ANY, tx("E-mail")), 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(email, 1, wxEXPAND);
+    g->Add(new wxStaticText(&dlg, wxID_ANY, tx("Senha")), 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(senha, 1, wxEXPAND);
+    g->Add(new wxStaticText(&dlg, wxID_ANY, tx("Apelido")), 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(apelido, 1, wxEXPAND);
+    raiz->Add(g, 0, wxEXPAND | wxALL, b);
+    auto* resposta = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
+    raiz->Add(resposta, 0, wxLEFT | wxRIGHT, b);
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxALL, b);
+    auto* botoes = new wxBoxSizer(wxHORIZONTAL);
+    auto* ok = new wxButton(&dlg, wxID_ANY, tx("Ligar conta"));
+    ok->SetBackgroundColour(LARANJA);
+    ok->SetForegroundColour(*wxWHITE);
+    botoes->Add(ok, 0, wxRIGHT, FromDIP(8));
+    botoes->Add(new wxButton(&dlg, wxID_CANCEL, tx("Cancelar")), 0);
+    raiz->Add(botoes, 0, wxLEFT | wxRIGHT | wxBOTTOM, b);
+    dlg.SetSizerAndFit(raiz);
+    dlg.CentreOnParent();
+    ok->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        const std::string e = into_u8(email->GetValue()), s = into_u8(senha->GetValue()), a = into_u8(apelido->GetValue());
+        ok->Disable();
+        resposta->SetForegroundColour(CINZA);
+        resposta->SetLabel(tx("Entrando na Anycubic..."));
+        dlg.Layout();
+        wxWeakRef<wxDialog> fraco(&dlg);
+        std::thread([e, s, a, fraco, resposta, ok]() {
+            std::string texto;
+            const bool deu = StudioMarcas::anycubic_entrar(e, s, a, texto);
+            wxGetApp().CallAfter([deu, texto, fraco, resposta, ok]() {
+                if (!fraco) return;
+                if (deu) {
+                    MessageDialog(fraco.get(), tx(texto), tx("Anycubic"), wxOK | wxICON_INFORMATION).ShowModal();
+                    fraco->EndModal(wxID_OK);
+                    return;
+                }
+                resposta->SetForegroundColour(VERMELHO);
+                resposta->SetLabel(tx(texto));
+                resposta->Wrap(fraco->FromDIP(420));
+                ok->Enable();
+                fraco->Fit();
+            });
+        }).detach();
+    });
+    dlg.ShowModal();
+    StudioMochilaPanel::avisar();
+}
+
+void StudioMochilaPanel::ligar_impressora()
+{
+    // Os três passos do desenho (tela 20): a marca, o jeito (o recomendado primeiro) e onde achar a impressora.
+    const auto& marcas = StudioMarcas::marcas();
+    wxDialog dlg(this, wxID_ANY, tx("Ligar impressora"), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    const int b = FromDIP(14);
+    auto* raiz = new wxBoxSizer(wxVERTICAL);
+    auto passo = [&](const char* t) {
+        auto* s = new wxStaticText(&dlg, wxID_ANY, tx(t));
+        s->SetFont(s->GetFont().Bold());
+        raiz->Add(s, 0, wxLEFT | wxRIGHT | wxTOP, b);
+    };
+    passo("1. Marca");
+    wxArrayString nomes;
+    for (const auto& m : marcas) nomes.Add(tx(m.nome));
+    auto* marca = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, nomes);
+    marca->SetSelection(0);
+    raiz->Add(marca, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
+    auto* exemplos = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
+    exemplos->SetForegroundColour(CINZA);
+    raiz->Add(exemplos, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+    raiz->AddSpacer(FromDIP(4));
+    passo("2. Como ligar");
+    auto* jeito = new wxChoice(&dlg, wxID_ANY);
+    raiz->Add(jeito, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
+    auto* jeito_txt = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
+    jeito_txt->SetForegroundColour(CINZA);
+    raiz->Add(jeito_txt, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
+    raiz->AddSpacer(FromDIP(4));
+    passo("3. Onde está a impressora");
+    auto* g = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
+    g->AddGrowableCol(1, 1);
+    auto* end_rot = new wxStaticText(&dlg, wxID_ANY, tx("IP"));
+    auto* end_l = new wxBoxSizer(wxHORIZONTAL);
+    auto* endereco = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(260), -1));
+    auto* procurar = new wxButton(&dlg, wxID_ANY, tx("Procurar na rede"));
+    end_l->Add(endereco, 1, wxRIGHT, FromDIP(6));
+    end_l->Add(procurar, 0);
+    auto* chave = new wxTextCtrl(&dlg, wxID_ANY);
+    auto* usuario = new wxTextCtrl(&dlg, wxID_ANY);
+    auto* senha = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxDefaultSize, wxTE_PASSWORD);
+    auto* nome = new wxTextCtrl(&dlg, wxID_ANY);
+    auto* modelo = new wxTextCtrl(&dlg, wxID_ANY);
+    auto* chave_rot = new wxStaticText(&dlg, wxID_ANY, tx("Chave (API key)"));
+    auto* usuario_rot = new wxStaticText(&dlg, wxID_ANY, tx("Usuário"));
+    auto* senha_rot = new wxStaticText(&dlg, wxID_ANY, tx("Senha"));
+    g->Add(end_rot, 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(end_l, 1, wxEXPAND);
+    g->Add(chave_rot, 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(chave, 1, wxEXPAND);
+    g->Add(usuario_rot, 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(usuario, 1, wxEXPAND);
+    g->Add(senha_rot, 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(senha, 1, wxEXPAND);
+    g->Add(new wxStaticText(&dlg, wxID_ANY, tx("Nome")), 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(nome, 1, wxEXPAND);
+    g->Add(new wxStaticText(&dlg, wxID_ANY, tx("Modelo")), 0, wxALIGN_CENTER_VERTICAL);
+    g->Add(modelo, 1, wxEXPAND);
+    raiz->Add(g, 0, wxEXPAND | wxALL, b);
+    auto* resposta = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
+    raiz->Add(resposta, 0, wxLEFT | wxRIGHT, b);
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxALL, b);
+    auto* botoes = new wxBoxSizer(wxHORIZONTAL);
+    auto* salvar = new wxButton(&dlg, wxID_ANY, tx("Salvar"));
+    salvar->SetBackgroundColour(LARANJA);
+    salvar->SetForegroundColour(*wxWHITE);
+    auto* testar = new wxButton(&dlg, wxID_ANY, tx("Testar"));
+    botoes->Add(salvar, 0, wxRIGHT, FromDIP(8));
+    botoes->Add(testar, 0, wxRIGHT, FromDIP(8));
+    botoes->Add(new wxButton(&dlg, wxID_CANCEL, tx("Cancelar")), 0);
+    raiz->Add(botoes, 0, wxLEFT | wxRIGHT | wxBOTTOM, b);
+
+    std::vector<std::string> jeitos;
+    auto escolher_jeito = [&]() {
+        const int s = jeito->GetSelection();
+        const std::string j = s >= 0 && s < (int) jeitos.size() ? jeitos[s] : "";
+        const bool nuvem = StudioMarcas::jeito_pela_nuvem(j);
+        std::string ajuda;
+        if (j == "moonraker") ajuda = "Pela rede local: o Studio fala com o Klipper da impressora (situação ao vivo, horas, pausar e parar).";
+        else if (j == "obico") ajuda = "Pela nuvem do Obico: precisa da conta e do plug-in do Obico instalado na impressora.";
+        else if (j == "prusaconnect") ajuda = "Pela nuvem da Prusa: a chave vem do Prusa Connect (connect.prusa3d.com > impressora > Configurações).";
+        else if (j == "prusalink") ajuda = "Pela rede local: usuário e senha estão na tela da impressora (Configurações > Rede > PrusaLink).";
+        else if (j == "crealityprint") ajuda = "Pela rede local, como o Creality Print: manda o arquivo e começa a imprimir.";
+        else if (j == "flashforge") ajuda = "Pela rede local (a Flashforge não tem nuvem aberta): manda o arquivo e começa a imprimir.";
+        else if (j == "elegoolink") ajuda = "Pela rede local (Elegoo Link): manda o arquivo e começa a imprimir.";
+        else if (j == "octoprint") ajuda = "Pela rede local, com o OctoPrint: a chave fica em OctoPrint > Configurações > API.";
+        jeito_txt->SetLabel(tx(ajuda));
+        jeito_txt->Wrap(FromDIP(460));
+        end_rot->SetLabel(tx(nuvem ? "Endereço da nuvem" : "IP"));
+        if (j == "prusaconnect" && endereco->IsEmpty()) endereco->SetValue("https://connect.prusa3d.com");
+        if (j == "obico" && endereco->IsEmpty()) endereco->SetValue("https://app.obico.io");
+        procurar->Show(j == "moonraker");
+        const bool usa_chave = j == "prusaconnect" || j == "obico" || j == "octoprint" || j == "moonraker";
+        const bool usa_senha = j == "prusalink";
+        chave_rot->Show(usa_chave);
+        chave->Show(usa_chave);
+        usuario_rot->Show(usa_senha);
+        usuario->Show(usa_senha);
+        senha_rot->Show(usa_senha);
+        senha->Show(usa_senha);
+        chave->SetHint(tx(j == "moonraker" ? "só se a impressora pedir" : ""));
+        dlg.Layout();
+        dlg.Fit();
+    };
+    auto escolher_marca = [&]() {
+        const int s = marca->GetSelection();
+        if (s < 0) return;
+        exemplos->SetLabel(tx("Modelos: " + marcas[s].modelos));
+        jeito->Clear();
+        jeitos.clear();
+        for (size_t i = 0; i < marcas[s].jeitos.size(); ++i) {
+            const std::string& j = marcas[s].jeitos[i].first;
+            jeitos.push_back(j);
+            jeito->Append(tx(StudioMarcas::texto_do_jeito(j) + (i == 0 ? " - recomendado" : "")));
+        }
+        jeito->SetSelection(0);
+        escolher_jeito();
+    };
+    marca->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { escolher_marca(); });
+    jeito->Bind(wxEVT_CHOICE, [&](wxCommandEvent&) { escolher_jeito(); });
+    auto montar = [&]() {
+        StudioMarcas::NaRede r;
+        const int s = marca->GetSelection(), sj = jeito->GetSelection();
+        r.marca = s >= 0 ? marcas[s].nome : "";
+        r.jeito = sj >= 0 && sj < (int) jeitos.size() ? jeitos[sj] : "";
+        r.endereco = into_u8(endereco->GetValue());
+        r.endereco.erase(0, r.endereco.find_first_not_of(" "));
+        r.endereco.erase(r.endereco.find_last_not_of(" ") + 1);
+        r.chave_api = into_u8(chave->GetValue());
+        r.usuario = into_u8(usuario->GetValue());
+        r.senha = into_u8(senha->GetValue());
+        r.nome = into_u8(nome->GetValue());
+        r.modelo = into_u8(modelo->GetValue());
+        if (r.nome.empty()) r.nome = r.marca + (r.modelo.empty() ? "" : " " + r.modelo);
+        return r;
+    };
+    procurar->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        wxProgressDialog prog(tx("Procurar na rede"), tx("Procurando impressoras com Klipper nesta rede..."), 254, &dlg, wxPD_APP_MODAL | wxPD_AUTO_HIDE);
+        std::atomic<int> feito{0};
+        std::atomic<bool> pronto{false};
+        std::vector<std::string> achadas;
+        std::thread fio([&]() {
+            achadas = StudioMarcas::procurar_na_rede([&](int f, int) { feito = f; });
+            pronto = true;
+        });
+        while (!pronto) {
+            prog.Update(std::min(253, feito.load()));
+            wxMilliSleep(200);
+        }
+        fio.join();
+        prog.Update(254);
+        if (achadas.empty()) {
+            resposta->SetForegroundColour(VERMELHO);
+            resposta->SetLabel(tx("Nenhuma impressora com Klipper respondeu nesta rede. Escreva o IP (está na tela da impressora)."));
+        } else if (achadas.size() == 1) {
+            endereco->SetValue(tx(achadas[0]));
+            resposta->SetForegroundColour(VERDE);
+            resposta->SetLabel(tx("Achei em " + achadas[0] + "."));
+        } else {
+            wxArrayString op;
+            for (const auto& a : achadas) op.Add(tx(a));
+            wxSingleChoiceDialog esc(&dlg, tx("Achei estas. Qual é a impressora?"), tx("Procurar na rede"), op);
+            if (esc.ShowModal() == wxID_OK) endereco->SetValue(esc.GetStringSelection());
+        }
+        dlg.Layout();
+        dlg.Fit();
+    });
+    testar->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        auto r = montar();
+        std::string texto;
+        wxBusyCursor ocupado;
+        const bool ok = StudioMarcas::testar(r, texto);
+        if (ok) endereco->SetValue(tx(r.endereco));
+        resposta->SetForegroundColour(ok ? VERDE : VERMELHO);
+        resposta->SetLabel(tx(texto));
+        resposta->Wrap(FromDIP(460));
+        dlg.Layout();
+        dlg.Fit();
+    });
+    salvar->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        auto r = montar();
+        if (r.endereco.empty()) {
+            resposta->SetForegroundColour(VERMELHO);
+            resposta->SetLabel(tx("Escreva o IP da impressora ou use Procurar na rede."));
+            dlg.Layout();
+            return;
+        }
+        std::string texto;
+        bool ok;
+        {
+            wxBusyCursor ocupado;
+            ok = StudioMarcas::testar(r, texto);
+        }
+        if (!ok) {
+            MessageDialog pergunta(&dlg, tx(texto + "\n\nSalvar mesmo assim? (a impressora pode estar desligada agora)"), tx("Ligar impressora"), wxYES_NO);
+            pergunta.SetButtonLabel(wxID_YES, tx("Salvar mesmo assim"));
+            pergunta.SetButtonLabel(wxID_NO, tx("Voltar"));
+            if (pergunta.ShowModal() != wxID_YES) return;
+        }
+        StudioMarcas::guardar_na_rede(r);
+        dlg.EndModal(wxID_OK);
+    });
+    escolher_marca();
+    dlg.SetSizerAndFit(raiz);
+    dlg.CentreOnParent();
+    dlg.ShowModal();
+    StudioMochilaPanel::avisar();
 }
 
 void StudioMochilaPanel::encher_impressoras()
@@ -1217,6 +1781,12 @@ void StudioMochilaPanel::encher_impressoras()
         m_imp_aviso->Append(tx(nome_da_impressora(obj)));
         m_imp_ids.push_back(obj->get_dev_id());
         if (obj->get_dev_id() == guardada) sel = (int) m_imp_ids.size() - 1;
+    }
+    for (const auto& m : StudioMarcas::impressoras()) {
+        if (!m.ao_vivo) continue;
+        m_imp_aviso->Append(tx(m.nome + " (" + m.marca + ")"));
+        m_imp_ids.push_back(m.chave);
+        if (m.chave == guardada) sel = (int) m_imp_ids.size() - 1;
     }
     if (m_imp_ids.size() == 1) m_imp_aviso->SetString(0, tx("Nenhuma impressora deste computador"));
     m_imp_aviso->SetSelection(sel);
@@ -1310,7 +1880,18 @@ void StudioMochilaPanel::atualizar_linhas()
     int na_fila = 0, imprimindo = 0, mandadas = 0;
     for (auto& it : m_itens) {
         MachineObject* obj = impressora(it.impressora_id);
-        if (it.situacao == "imprimindo" || it.situacao == "mandando") {
+        StudioMarcas::Impressora mc;
+        if ((it.situacao == "imprimindo") && marca_da_chave(it.impressora_id, mc) && mc.ao_vivo) {
+            if (mc.situacao == "imprimindo" || mc.situacao == "pausada") {
+                vistos_imprimindo().insert(it.id);
+            } else if (mc.situacao != "desligada" && vistos_imprimindo().count(it.id)) {
+                it.situacao    = mc.situacao == "erro" ? "erro" : "terminou";
+                it.erro        = mc.situacao == "erro" ? "A impressora parou com erro ou foi parada." : "";
+                it.terminou_em = agora_na_tela();
+                vistos_imprimindo().erase(it.id);
+                mudou = true;
+            }
+        } else if (it.situacao == "imprimindo" || it.situacao == "mandando") {
             if (obj && obj->is_in_printing()) {
                 vistos_imprimindo().insert(it.id);
                 if (it.situacao == "mandando") { it.situacao = "imprimindo"; mudou = true; }
@@ -1350,8 +1931,11 @@ void StudioMochilaPanel::atualizar_linhas()
         if (it.situacao.empty()) { sit = (i == 0 || (i > 0 && !m_itens[i - 1].situacao.empty())) ? "Próxima" : "Na fila"; cor = LARANJA; }
         else if (it.situacao == "mandando") { sit = "Mandando..."; cor = AZUL; }
         else if (it.situacao == "imprimindo") {
-            pct = obj ? obj->mc_print_percent : 0;
-            sit = (obj && obj->is_in_printing_pause()) ? "Pausada - " + std::to_string(pct) + "%" : "Imprimindo - " + std::to_string(pct) + "%";
+            StudioMarcas::Impressora mc;
+            const bool marca = marca_da_chave(it.impressora_id, mc);
+            pct = obj ? obj->mc_print_percent : marca ? int(mc.progresso) : 0;
+            const bool pausada = (obj && obj->is_in_printing_pause()) || (marca && mc.situacao == "pausada");
+            sit = pausada ? "Pausada - " + std::to_string(pct) + "%" : "Imprimindo - " + std::to_string(pct) + "%";
             cor = VERDE;
         } else if (it.situacao == "erro") { sit = "Com erro"; cor = VERMELHO; }
         else { sit = it.terminou_em.empty() ? "Mandada" : "Terminou " + it.terminou_em.substr(it.terminou_em.size() > 5 ? it.terminou_em.size() - 5 : 0); cor = AZUL; }
@@ -1360,7 +1944,7 @@ void StudioMochilaPanel::atualizar_linhas()
         ln.impressora->SetLabel(tx(it.impressora_nome.empty() ? "" : "em " + it.impressora_nome));
         ln.barra->Show(pct >= 0);
         if (pct >= 0) ln.barra->SetValue(std::max(0, std::min(100, pct)));
-        ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou");
+        ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou" || it.situacao == "enviada");
         ln.mandar->SetLabel(tx(it.situacao.empty() ? "Mandar" : "Mandar de novo"));
         ln.painel->SetBackgroundColour(ln.id == m_escolhido ? wxColour(255, 240, 225) : wxNullColour);
         ln.painel->Layout();
@@ -1447,17 +2031,42 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det_pausar->Show();
         m_det_parar->Show();
         m_det_dispositivo->Show();
-    } else if (it.situacao == "imprimindo" || it.situacao == "mandando") {
-        sit = "Imprimindo";
+    } else if (it.situacao == "imprimindo" && eh_marca(it.impressora_id)) {
+        StudioMarcas::Impressora mc;
         m_det_situacao->SetForegroundColour(VERDE);
-        vivo = "A impressora não está respondendo a este computador agora.";
+        if (marca_da_chave(it.impressora_id, mc)) {
+            const int pct = std::max(0, std::min(100, int(mc.progresso)));
+            sit = (mc.situacao == "pausada" ? "Pausada - " : "Imprimindo - ") + std::to_string(pct) + "%";
+            m_det_barra->SetValue(pct);
+            m_det_barra->Show();
+            if (mc.camadas > 0) vivo += "Camada " + std::to_string(mc.camada) + " de " + std::to_string(mc.camadas) + "\n";
+            if (mc.restante_min > 0)
+                vivo += "Faltam " + tempo_na_tela(mc.restante_min * 60) + " - termina por volta de " + hora_daqui_a(mc.restante_min * 60) + "\n";
+            vivo += "Bico " + std::to_string((int) std::lround(mc.bico)) + " °C - mesa " + std::to_string((int) std::lround(mc.mesa)) + " °C\n";
+            if (!mc.arquivo.empty()) vivo += "Na impressora: " + mc.arquivo + "\n";
+            vivo += mc.de_onde + "\n";
+            if (!mc.horas.empty()) vivo += mc.horas + " (" + mc.fonte_horas + ")\n";
+            if (mc.pausa) {
+                m_det_pausar->SetLabel(tx(mc.situacao == "pausada" ? "Continuar" : "Pausar"));
+                m_det_pausar->Show();
+                m_det_parar->Show();
+            }
+        } else {
+            sit = "Imprimindo";
+            vivo = "Lendo a impressora...";
+        }
+    } else if (it.situacao == "imprimindo" || it.situacao == "mandando") {
+        sit = it.situacao == "mandando" ? "Mandando..." : "Imprimindo";
+        m_det_situacao->SetForegroundColour(VERDE);
+        vivo = it.situacao == "mandando" ? "Mandando o arquivo para a impressora." : "A impressora não está respondendo a este computador agora.";
     } else if (it.situacao == "erro") {
         sit = "Com erro";
         m_det_situacao->SetForegroundColour(VERMELHO);
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
     } else {
-        sit = "Terminou";
+        sit = it.situacao == "enviada" ? "Mandada" : "Terminou";
+        if (it.situacao == "enviada") vivo = "Esta marca não passa a situação para programas de fora: acompanhe na tela da impressora.";
         m_det_situacao->SetForegroundColour(AZUL);
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
@@ -1508,8 +2117,10 @@ void StudioMochilaPanel::vigiar()
     const int s = m_imp_aviso ? m_imp_aviso->GetSelection() : 0;
     if (s <= 0 || s >= (int) m_imp_ids.size()) return;
     MachineObject* obj = impressora(m_imp_ids[s]);
-    if (!obj) return;
-    const bool imprimindo = obj->is_in_printing();
+    StudioMarcas::Impressora mc;
+    const bool marca = marca_da_chave(m_imp_ids[s], mc);
+    if (!obj && !marca) return;
+    const bool imprimindo = obj ? obj->is_in_printing() : (mc.situacao == "imprimindo" || mc.situacao == "pausada");
     const bool terminou = m_estava_imprimindo && !imprimindo;
     m_estava_imprimindo = imprimindo;
     if (!terminou) return;
@@ -1518,7 +2129,7 @@ void StudioMochilaPanel::vigiar()
     for (int i = 0; i < (int) m_itens.size(); ++i)
         if (m_itens[i].situacao.empty()) { prox = i; break; }
     if (prox < 0) return;
-    const std::string nome = nome_da_impressora(obj);
+    const std::string nome = obj ? nome_da_impressora(obj) : mc.nome;
     const Item& p = m_itens[prox];
     m_perguntando = true;
     if (wxGetApp().mainframe) wxGetApp().mainframe->RequestUserAttention();
