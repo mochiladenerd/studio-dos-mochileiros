@@ -97,7 +97,8 @@
 			<div data-i18n="recent">Recent</div>
 			<div class="NavArrow icon16"></div>
 		</div>
-		<div menu="ajustes" class="BtnItem BtnMoch" onClick="AbrirAjustes()">
+		<!-- 1.12.09 (Hugo, 18/12/2026): o Ajustes do Nerd saiu do menu; fica no processo e em Mochila de Nerd 3D > Versão e ajuda -->
+		<div menu="ajustes" class="BtnItem BtnMoch" onClick="AbrirAjustes()" style="display:none">
 			<div>Ajustes do Nerd</div>
 			<div class="NavArrow icon16"></div>
 		</div>
@@ -143,7 +144,7 @@
 	<div id="MakerTopo">
 		<div>
 			<div class="MakerH1">Mochileiros Maker 3D</div>
-			<div class="MakerSub"><span id="MakerConta"></span> da Mochila de Nerd prontos para imprimir</div>
+			<div class="MakerSub"><span id="MakerConta"></span> da Mochila de Nerd - os 50 mais recentes</div>
 		</div>
 		<input id="MakerBusca" type="search" placeholder="Buscar arquivo" oninput="BuscarMaker(this.value)">
 		<a class="MakerLink" onClick="OpenUrlInLocalBrowser('https://mochiladenerd.com.br/maker')">Ver tudo no portal</a>

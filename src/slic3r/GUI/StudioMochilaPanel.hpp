@@ -36,6 +36,7 @@ class wxTimer;
 class wxGauge;
 class wxButton;
 class wxNotebook;
+class wxSimplebook;
 
 namespace Slic3r { namespace GUI {
 
@@ -48,7 +49,10 @@ public:
     ~StudioMochilaPanel() override;
 
     // Põe a placa atual (já fatiada) na fila deste computador. Devolve false e avisa quando não deu.
-    static bool por_na_fila(Plater* plater);
+    // id_novo: devolve o id do item e não mostra o aviso (o Imprimir como Mochileiro manda em seguida)
+    static bool por_na_fila(Plater* plater, std::string* id_novo = nullptr);
+    // 1.12.09: abre o "Mandar para a impressora" da fila para o item, com a impressora já escolhida
+    static void mandar_agora(const std::string& id, const std::string& preferida);
     // Avisa a aba aberta (se houver) que a fila, as contas, as horas ou a versão mudaram.
     static void avisar();
 
@@ -115,7 +119,9 @@ private:
     void encher_contas();
     int  posicao(const std::string& id) const;
 
-    wxNotebook* m_abas{nullptr};
+    wxSimplebook*         m_abas{nullptr};
+    std::vector<wxPanel*> m_botoes_aba;   // 1.12.09: as abas grandes (a escolhida em laranja)
+    void                  escolher_aba(int i);
 
     // Fila
     wxScrolledWindow* m_lista{nullptr};

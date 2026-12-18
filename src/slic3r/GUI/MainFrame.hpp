@@ -562,6 +562,9 @@ public:
     // Studio dos Mochileiros 1.12.05: o botão Mochila de Nerd ao lado do Imprimir placa, a versão no alto e o aviso
     // da versão nova (StudioOrdemDialog.cpp)
     SideButton*   m_studio_mochila_btn{ nullptr };
+    SideButton*   m_studio_mochila_seta{ nullptr };     // 1.12.09: a setinha com os atalhos
+    wxPanel*      m_studio_mochila_panel{ nullptr };
+    void          studio_acertar_botao();
     SideButton*   m_studio_versao_btn{ nullptr };
     wxStaticText* m_studio_versao_txt{ nullptr };
     wxTimer*      m_studio_timer_versao{ nullptr };

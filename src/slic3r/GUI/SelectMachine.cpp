@@ -6724,6 +6724,13 @@ bool SelectMachineDialog::Show(bool show)
             // Studio dos Mochileiros: ao abrir, vale a impressora da aba Dispositivo (update_user_printer mantém a
             // escolhida nas recargas seguintes da lista) e os lotes da Farm são buscados de novo.
             MachineObject* sel = dev->get_selected_machine();
+            // 1.12.09 (Hugo, 18/12/2026: "Imprimir placa tem que ser o padrão do Orca"): a do portal vai pelo Imprimir
+            // como Mochileiro; aqui abre com uma deste computador (a primeira do mesmo modelo, ou nenhuma)
+            if (sel && sel->studio_do_portal) {
+                sel = nullptr;
+                for (auto& par : dev->get_my_machine_list())
+                    if (par.second && !par.second->studio_do_portal) { sel = par.second; break; }
+            }
             m_printer_last_select = sel ? sel->get_dev_id() : std::string();
             m_destinos_de.clear();
         };

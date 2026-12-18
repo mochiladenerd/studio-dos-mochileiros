@@ -27,6 +27,10 @@
 #include <wx/textctrl.h>
 #include <wx/progdlg.h>
 #include <wx/notebook.h>
+#include <wx/simplebook.h>
+#include <wx/listctrl.h>
+#include <wx/menu.h>
+#include <wx/cursor.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
 #include <wx/statbox.h>
@@ -422,7 +426,7 @@ void StudioMochilaPanel::ler_do_arquivo(Item& it)
     close_zip_reader(&z);
 }
 
-bool StudioMochilaPanel::por_na_fila(Plater* plater)
+bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo)
 {
     if (!plater) return false;
     const int indice = plater->get_partplate_list().get_curr_plate_index();
@@ -471,6 +475,10 @@ bool StudioMochilaPanel::por_na_fila(Plater* plater)
     itens.push_back(it);
     gravar(itens);
     avisar();
+    if (id_novo) {
+        *id_novo = id;
+        return true;
+    }
 
     int esperando = 0;
     for (const auto& x : itens)
@@ -1027,11 +1035,34 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     sub->SetForegroundColour(CINZA);
     principal->Add(sub, 0, wxLEFT | wxRIGHT | wxTOP, borda / 2);
 
-    m_abas = new wxNotebook(this, wxID_ANY);
+    // 1.12.09 (Hugo, 18/12/2026: "deixe essas abas maiores, e a selecionada fica laranja"): no lugar das abas do
+    // sistema, botões grandes e um livro sem orelhas; a escolhida fica laranja.
+    auto* barra = new wxBoxSizer(wxHORIZONTAL);
+    m_abas = new wxSimplebook(this, wxID_ANY);
     m_abas->AddPage(montar_fila(m_abas), tx("Fila deste computador"), true);
-    m_abas->AddPage(montar_contas(m_abas), tx("Contas e impressoras"));
+    m_abas->AddPage(montar_contas(m_abas), tx("Conexões"));
     m_abas->AddPage(montar_versao(m_abas), tx("Versão e ajuda"));
-    principal->Add(m_abas, 1, wxEXPAND | wxALL, borda);
+    const char* nomes[] = {"Fila deste computador", "Conexões", "Versão e ajuda"};
+    for (int i = 0; i < 3; ++i) {
+        auto* aba = new wxPanel(this, wxID_ANY);
+        auto* rot = new wxStaticText(aba, wxID_ANY, tx(nomes[i]));
+        rot->SetFont(rot->GetFont().Bold().Scaled(1.2f));
+        auto* s = new wxBoxSizer(wxHORIZONTAL);
+        s->Add(rot, 0, wxALL, FromDIP(12));
+        aba->SetSizer(s);
+        aba->SetCursor(wxCursor(wxCURSOR_HAND));
+        auto clique = [this, i](wxMouseEvent&) { escolher_aba(i); };
+        aba->Bind(wxEVT_LEFT_UP, clique);
+        rot->Bind(wxEVT_LEFT_UP, clique);
+        barra->Add(aba, 0, wxRIGHT, FromDIP(6));
+        m_botoes_aba.push_back(aba);
+    }
+    principal->Add(barra, 0, wxLEFT | wxRIGHT | wxTOP, borda);
+    auto* linha_aba = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(3)));
+    linha_aba->SetBackgroundColour(LARANJA);
+    principal->Add(linha_aba, 0, wxEXPAND | wxLEFT | wxRIGHT, borda);
+    principal->Add(m_abas, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, borda);
+    escolher_aba(0);
     SetSizer(principal);
 
     m_vigia = new wxTimer(this);
@@ -1059,6 +1090,23 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     });
     ligar_o_aviso_do_envio();
     atualizar();
+}
+
+void StudioMochilaPanel::escolher_aba(int i)
+{
+    if (!m_abas || i < 0 || i >= (int) m_botoes_aba.size()) return;
+    m_abas->SetSelection(i);
+    for (int k = 0; k < (int) m_botoes_aba.size(); ++k) {
+        wxPanel* aba = m_botoes_aba[k];
+        const bool sel = k == i;
+        aba->SetBackgroundColour(sel ? LARANJA : wxColour(233, 235, 238));
+        for (wxWindow* f : aba->GetChildren()) {
+            f->SetForegroundColour(sel ? *wxWHITE : wxColour(60, 60, 60));
+            f->SetBackgroundColour(aba->GetBackgroundColour());
+        }
+        aba->Refresh();
+    }
+    Layout();
 }
 
 StudioMochilaPanel::~StudioMochilaPanel()
@@ -1222,95 +1270,123 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
     return p;
 }
 
+// ---- 1.12.09 (Hugo, 18/12/2026): Conexões e Versão e ajuda ------------------------------------------------------
+// "Melhor ter apenas as conexões, adicionar nova conexão e em cada conexão um botão Ver impressoras, que abre um modal."
+// Cada conexão é um cartão (portal, cada conta Bambu, cada conta Anycubic, cada impressora de outra marca); o ⋯ traz o
+// que se faz com ela e o "+ Nova conexão" junta todos os jeitos de ligar.
+
+namespace {
+
+struct LinhaImp { std::string nome, modelo, situacao, horas; };
+
+struct Conexao {
+    std::string sigla;
+    wxColour    cor;
+    std::string nome, sub, estado;
+    wxColour    estado_cor;
+    std::string qtd;
+    std::vector<LinhaImp> imps;
+    std::vector<std::pair<std::string, std::function<void()>>> menu;
+};
+
+// Um painel branco com borda fina: o cartão das telas novas.
+wxPanel* cartao(wxWindow* pai)
+{
+    auto* c = new wxPanel(pai, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE);
+    c->SetBackgroundColour(*wxWHITE);
+    return c;
+}
+
+wxButton* botao_laranja(wxWindow* pai, const std::string& t)
+{
+    auto* b = new wxButton(pai, wxID_ANY, tx(t));
+    b->SetBackgroundColour(LARANJA);
+    b->SetForegroundColour(*wxWHITE);
+    return b;
+}
+
+void ver_impressoras(wxWindow* pai, const Conexao& c)
+{
+    wxDialog dlg(pai, wxID_ANY, tx("Impressoras - " + c.nome), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
+    auto* raiz = new wxBoxSizer(wxVERTICAL);
+    auto* lista = new wxListCtrl(&dlg, wxID_ANY, wxDefaultPosition, wxSize(dlg.FromDIP(760), dlg.FromDIP(420)), wxLC_REPORT | wxLC_SINGLE_SEL);
+    lista->InsertColumn(0, tx("Impressora"), wxLIST_FORMAT_LEFT, dlg.FromDIP(300));
+    lista->InsertColumn(1, tx("Modelo"), wxLIST_FORMAT_LEFT, dlg.FromDIP(150));
+    lista->InsertColumn(2, tx("Situação"), wxLIST_FORMAT_LEFT, dlg.FromDIP(130));
+    lista->InsertColumn(3, tx("Horas impressas"), wxLIST_FORMAT_LEFT, dlg.FromDIP(170));
+    long n = 0;
+    for (const auto& i : c.imps) {
+        lista->InsertItem(n, tx(i.nome));
+        lista->SetItem(n, 1, tx(i.modelo));
+        lista->SetItem(n, 2, tx(i.situacao));
+        lista->SetItem(n, 3, tx(i.horas));
+        const std::string s = i.situacao;
+        if (s.rfind("Desligada", 0) == 0 || s == "desligada") lista->SetItemTextColour(n, VERMELHO);
+        else if (s.find("mprimindo") != std::string::npos) lista->SetItemTextColour(n, LARANJA);
+        ++n;
+    }
+    int livres = 0;
+    for (const auto& i : c.imps)
+        if (i.situacao == "Livre" || i.situacao == "livre") ++livres;
+    auto* topo = new wxStaticText(&dlg, wxID_ANY, tx(std::to_string(c.imps.size()) + (c.imps.size() == 1 ? " impressora" : " impressoras") +
+                                                     " - " + std::to_string(livres) + (livres == 1 ? " livre" : " livres")));
+    topo->SetForegroundColour(CINZA);
+    raiz->Add(topo, 0, wxALL, dlg.FromDIP(14));
+    if (c.imps.empty()) {
+        auto* v = new wxStaticText(&dlg, wxID_ANY, tx(c.qtd.empty() ? "Nenhuma impressora nesta conexão." : c.qtd));
+        raiz->Add(v, 0, wxLEFT | wxRIGHT | wxBOTTOM, dlg.FromDIP(14));
+    }
+    raiz->Add(lista, 1, wxEXPAND | wxLEFT | wxRIGHT, dlg.FromDIP(14));
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxALL, dlg.FromDIP(14));
+    auto* fechar = new wxButton(&dlg, wxID_OK, tx("Fechar"));
+    raiz->Add(fechar, 0, wxLEFT | wxBOTTOM, dlg.FromDIP(14));
+    dlg.SetSizerAndFit(raiz);
+    dlg.CentreOnParent();
+    dlg.ShowModal();
+}
+
+} // namespace
+
 wxWindow* StudioMochilaPanel::montar_contas(wxWindow* pai)
 {
     auto* p = new wxPanel(pai);
-    const int b = FromDIP(12);
+    const int b = FromDIP(14);
     auto* raiz = new wxBoxSizer(wxVERTICAL);
-    auto* aviso = new wxStaticText(p, wxID_ANY, tx("As contas ficam só neste computador: não vão para o portal e não abrem em outro computador."));
-    aviso->SetForegroundColour(CINZA);
-    raiz->Add(aviso, 0, wxALL, b);
-
-    auto quadro = [p](const char* t) {
-        auto* c = new wxStaticBoxSizer(wxVERTICAL, p, tx(t));
-        c->GetStaticBox()->SetFont(c->GetStaticBox()->GetFont().Bold());
-        return c;
-    };
-    // Portal
-    auto* q_portal = quadro("Portal Mochila de Nerd");
-    m_contas_portal = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_portal->Add(m_contas_portal, 0, wxALL, FromDIP(8));
-    raiz->Add(q_portal, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
-    // Bambu (várias contas: uma ativa na nuvem por vez)
-    auto* q_bambu = quadro("Bambu Lab");
-    m_contas_bambu = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_bambu->Add(m_contas_bambu, 0, wxALL, FromDIP(8));
-    m_bambu_contas = new wxBoxSizer(wxVERTICAL);
-    q_bambu->Add(m_bambu_contas, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
-    m_contas_impressoras = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_bambu->Add(m_contas_impressoras, 0, wxALL, FromDIP(8));
-    auto* bb = new wxBoxSizer(wxHORIZONTAL);
-    m_bambu_ligar = new wxButton(p, wxID_ANY, tx("+ Ligar conta Bambu Lab"));
-    m_bambu_ligar->SetBackgroundColour(LARANJA);
-    m_bambu_ligar->SetForegroundColour(*wxWHITE);
-    m_bambu_ligar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+    auto* topo = new wxBoxSizer(wxHORIZONTAL);
+    auto* t = new wxStaticText(p, wxID_ANY, tx("Conexões"));
+    t->SetFont(t->GetFont().Bold().Scaled(1.25f));
+    topo->Add(t, 0, wxALIGN_CENTER_VERTICAL);
+    topo->AddStretchSpacer();
+    auto* nova = botao_laranja(p, "+ Nova conexão");
+    nova->Bind(wxEVT_BUTTON, [this, nova](wxCommandEvent&) {
+        wxMenu menu;
+        auto item = [&](const std::string& rotulo, std::function<void()> f) {
+            const int id = wxWindow::NewControlId();
+            menu.Append(id, tx(rotulo));
+            menu.Bind(wxEVT_MENU, [f](wxCommandEvent&) { wxGetApp().CallAfter(f); }, id);
+        };
         NetworkAgent* agente = wxGetApp().getAgent();
-        if (agente && agente->is_user_login(BBL_CLOUD_PROVIDER)) outra_conta_bambu();
-        else wxGetApp().studio_ligar_conta_bambu();
+        if (!(agente && agente->is_user_login(ORCA_CLOUD_PROVIDER)))
+            item("Portal Mochila de Nerd - entrar com a conta dos Mochileiros", []() { wxGetApp().ShowUserLogin(true); });
+        item("Bambu Lab - entrar com uma conta", [this]() {
+            NetworkAgent* a = wxGetApp().getAgent();
+            if (a && a->is_user_login(BBL_CLOUD_PROVIDER)) outra_conta_bambu();
+            else wxGetApp().studio_ligar_conta_bambu();
+        });
+        item("Anycubic - conta neste computador", [this]() { ligar_anycubic(); });
+        item("Anycubic - conta no portal (Fábrica)", []() { wxGetApp().studio_ligar_anycubic_no_portal(); });
+        menu.AppendSeparator();
+        item("Snapmaker, Creality, Flashforge, Wondermaker, Elegoo, Prusa ou Klipper", [this]() { ligar_impressora(); });
+        item("Cadastro avançado do Orca (por IP)", []() { wxGetApp().studio_impressora_na_rede(); });
+        nova->PopupMenu(&menu, 0, nova->GetSize().GetHeight());
     });
-    m_bambu_desligar = new wxButton(p, wxID_ANY, tx("Desligar a conta ativa"));
-    m_bambu_desligar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_desligar_conta_bambu(); });
-    auto* levar = new wxButton(p, wxID_ANY, tx("Levar para o portal (Fábrica)"));
-    levar->SetToolTip(tx("Para quem tem a Fábrica: a conta passa a funcionar pelo portal, com Fila da Farm e ordens."));
-    levar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_levar_bambu_ao_portal(); });
-    bb->Add(m_bambu_ligar, 0, wxRIGHT, FromDIP(6));
-    bb->Add(m_bambu_desligar, 0, wxRIGHT, FromDIP(6));
-    bb->Add(levar, 0);
-    q_bambu->Add(bb, 0, wxALL, FromDIP(8));
-    raiz->Add(q_bambu, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
-    // Anycubic (várias contas, pela nuvem da Anycubic, só neste computador)
-    auto* q_any = quadro("Anycubic");
-    auto* any_txt = new wxStaticText(p, wxID_ANY, tx("Pela nuvem da Anycubic: dá para ligar várias contas. A senha não fica guardada, "
-                                                     "só o acesso que a Anycubic devolve."));
-    any_txt->SetForegroundColour(CINZA);
-    q_any->Add(any_txt, 0, wxALL, FromDIP(8));
-    m_any_contas = new wxBoxSizer(wxVERTICAL);
-    q_any->Add(m_any_contas, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
-    auto* ba = new wxBoxSizer(wxHORIZONTAL);
-    auto* any = new wxButton(p, wxID_ANY, tx("+ Ligar conta Anycubic"));
-    any->SetBackgroundColour(LARANJA);
-    any->SetForegroundColour(*wxWHITE);
-    any->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ligar_anycubic(); });
-    auto* any_portal = new wxButton(p, wxID_ANY, tx("Ligar no portal (Fábrica)"));
-    any_portal->SetToolTip(tx("Para quem tem a Fábrica: a conta fica no portal e as impressoras entram na Fila da Farm."));
-    any_portal->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_anycubic_no_portal(); });
-    ba->Add(any, 0, wxRIGHT, FromDIP(6));
-    ba->Add(any_portal, 0);
-    q_any->Add(ba, 0, wxALL, FromDIP(8));
-    raiz->Add(q_any, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
-    // Outras marcas
-    auto* q_outras = quadro("Outras marcas - Snapmaker, Creality, Flashforge, Wondermaker, Elegoo, Prusa e Klipper");
-    m_marcas_resumo = new wxStaticText(p, wxID_ANY, tx("Pela nuvem quando a marca tem uma aberta (Prusa Connect, Obico); senão, pela rede local."));
-    m_marcas_resumo->SetForegroundColour(CINZA);
-    q_outras->Add(m_marcas_resumo, 0, wxALL, FromDIP(8));
-    m_rede_lista = new wxBoxSizer(wxVERTICAL);
-    q_outras->Add(m_rede_lista, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
-    auto* bo = new wxBoxSizer(wxHORIZONTAL);
-    auto* ligar = new wxButton(p, wxID_ANY, tx("+ Ligar impressora"));
-    ligar->SetBackgroundColour(LARANJA);
-    ligar->SetForegroundColour(*wxWHITE);
-    ligar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ligar_impressora(); });
-    auto* rede = new wxButton(p, wxID_ANY, tx("Cadastro avançado do Orca"));
-    rede->SetToolTip(tx("O cadastro de impressora física do próprio Orca, para casos que o + Ligar impressora não cobre."));
-    rede->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_impressora_na_rede(); });
-    bo->Add(ligar, 0, wxRIGHT, FromDIP(6));
-    bo->Add(rede, 0);
-    q_outras->Add(bo, 0, wxALL, FromDIP(8));
-    raiz->Add(q_outras, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
+    topo->Add(nova, 0, wxALIGN_CENTER_VERTICAL);
+    raiz->Add(topo, 0, wxEXPAND | wxALL, b);
+    auto* aviso = new wxStaticText(p, wxID_ANY, tx("As conexões ficam só neste computador; com a Fábrica, dá para levar uma conta para o portal."));
+    aviso->SetForegroundColour(CINZA);
+    raiz->Add(aviso, 0, wxLEFT | wxRIGHT | wxBOTTOM, b);
+    m_bambu_contas = new wxBoxSizer(wxVERTICAL);   // 1.12.09: guarda os cartões das conexões
+    raiz->Add(m_bambu_contas, 0, wxEXPAND | wxLEFT | wxRIGHT, b);
     m_contas_painel = p;
     p->SetSizer(raiz);
     return p;
@@ -1319,64 +1395,120 @@ wxWindow* StudioMochilaPanel::montar_contas(wxWindow* pai)
 wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
 {
     auto* p = new wxPanel(pai);
-    const int b = FromDIP(12);
+    const int b = FromDIP(14), m = FromDIP(16);
+    auto* grade = new wxFlexGridSizer(2, FromDIP(14), FromDIP(14));
+    grade->AddGrowableCol(0, 1);
+    grade->AddGrowableCol(1, 1);
+    auto titulo = [](wxWindow* c, const char* t) {
+        auto* s = new wxStaticText(c, wxID_ANY, tx(t));
+        s->SetFont(s->GetFont().Bold());
+        s->SetForegroundColour(CINZA);
+        return s;
+    };
+
+    // Versão
+    {
+        auto* c = cartao(p);
+        auto* s = new wxBoxSizer(wxVERTICAL);
+        s->Add(titulo(c, "VERSÃO DO STUDIO"), 0, wxBOTTOM, FromDIP(8));
+        m_versao = new wxStaticText(c, wxID_ANY, tx(GUI_App::studio_versao_na_tela()));
+        m_versao->SetFont(m_versao->GetFont().Bold().Scaled(2.2f));
+        s->Add(m_versao, 0, wxBOTTOM, FromDIP(4));
+        m_versao_situacao = new wxStaticText(c, wxID_ANY, wxEmptyString);
+        s->Add(m_versao_situacao, 0, wxBOTTOM, FromDIP(12));
+        auto* bv = new wxBoxSizer(wxHORIZONTAL);
+        auto* procurar = botao_laranja(c, "Procurar versão nova");
+        procurar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_procurar_versao_nova(true); });
+        auto* copiar = new wxButton(c, wxID_ANY, tx("Copiar dados para o suporte"));
+        copiar->SetToolTip(tx("Copia a versão, o sistema e a conta para colar na conversa com a equipe."));
+        copiar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copiar_para_o_suporte(); });
+        bv->Add(procurar, 0, wxRIGHT, FromDIP(6));
+        bv->Add(copiar, 0);
+        s->Add(bv, 0);
+        auto* d = new wxStaticText(c, wxID_ANY, tx("O Copiar junta a versão, o sistema e a conta para colar na conversa com a equipe."));
+        d->SetForegroundColour(CINZA);
+        s->Add(d, 0, wxTOP, FromDIP(8));
+        auto* f = new wxBoxSizer(wxVERTICAL);
+        f->Add(s, 1, wxEXPAND | wxALL, m);
+        c->SetSizer(f);
+        grade->Add(c, 1, wxEXPAND);
+    }
+    // Ajustes do Nerd
+    {
+        auto* c = cartao(p);
+        auto* s = new wxBoxSizer(wxVERTICAL);
+        s->Add(titulo(c, "AJUSTES DO NERD"), 0, wxBOTTOM, FromDIP(8));
+        m_ajustes = new wxStaticText(c, wxID_ANY, wxEmptyString);
+        m_ajustes->SetFont(m_ajustes->GetFont().Bold().Scaled(1.3f));
+        s->Add(m_ajustes, 0, wxBOTTOM, FromDIP(8));
+        auto* d = new wxStaticText(c, wxID_ANY, tx("Ficam nas configurações do processo, na aba Mochila de Nerd 3D. "
+                                                   "O Studio avisa quando chegam ajustes novos."));
+        d->SetForegroundColour(CINZA);
+        d->Wrap(FromDIP(420));
+        s->Add(d, 0, wxBOTTOM, FromDIP(12));
+        auto* conferir = new wxButton(c, wxID_ANY, tx("Procurar ajustes novos"));
+        conferir->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_conferir_ajustes_novos(true); });
+        s->Add(conferir, 0);
+        auto* f = new wxBoxSizer(wxVERTICAL);
+        f->Add(s, 1, wxEXPAND | wxALL, m);
+        c->SetSizer(f);
+        grade->Add(c, 1, wxEXPAND);
+    }
+    // O que mudou
+    {
+        auto* c = cartao(p);
+        auto* s = new wxBoxSizer(wxVERTICAL);
+        s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Imprimir como Mochileiro: portal ou este computador, no molde do Imprimir placa\n"
+                                                   "• Imprimir placa volta a ser o do Orca\n"
+                                                   "• Conexões: várias contas Bambu e Anycubic, Snapmaker, Creality, Flashforge,\n"
+                                                   "   Wondermaker, Elegoo, Prusa e Klipper\n"
+                                                   "• A fila deste computador manda também para as impressoras do portal\n"
+                                                   "• Dispositivo com o nome inteiro e o tipo (A1, A1 Combo...)\n"
+                                                   "• Maker 3D com os 50 arquivos mais recentes da Mochila de Nerd"));
+        s->Add(l, 0);
+        auto* f = new wxBoxSizer(wxVERTICAL);
+        f->Add(s, 1, wxEXPAND | wxALL, m);
+        c->SetSizer(f);
+        grade->Add(c, 1, wxEXPAND);
+    }
+    // Ajuda
+    {
+        auto* c = cartao(p);
+        auto* s = new wxBoxSizer(wxVERTICAL);
+        s->Add(titulo(c, "AJUDA"), 0, wxBOTTOM, FromDIP(8));
+        auto portal = []() {
+            std::string url = wxGetApp().studio_endereco_do_portal();
+            return url.empty() ? std::string("https://mochiladenerd.com.br") : url;
+        };
+        auto* g = new wxGridSizer(2, FromDIP(8), FromDIP(8));
+        auto atalho = [&](const char* rotulo, std::function<void()> f) {
+            auto* bt = new wxButton(c, wxID_ANY, tx(rotulo), wxDefaultPosition, wxSize(-1, FromDIP(40)));
+            bt->Bind(wxEVT_BUTTON, [f](wxCommandEvent&) { f(); });
+            g->Add(bt, 1, wxEXPAND);
+        };
+        atalho("Abrir o portal Mochila de Nerd", [portal]() { wxLaunchDefaultBrowser(tx(portal())); });
+        atalho("Falar com a equipe", [portal]() { wxLaunchDefaultBrowser(tx(portal() + "/contato")); });
+        atalho("Mochileiros Maker 3D", [portal]() { wxLaunchDefaultBrowser(tx(portal() + "/maker")); });
+        atalho("Wiki do Orca", []() { wxLaunchDefaultBrowser(tx("https://orcaslicer.com/wiki")); });
+        s->Add(g, 0, wxEXPAND);
+        auto* f = new wxBoxSizer(wxVERTICAL);
+        f->Add(s, 1, wxEXPAND | wxALL, m);
+        c->SetSizer(f);
+        grade->Add(c, 1, wxEXPAND);
+    }
     auto* raiz = new wxBoxSizer(wxVERTICAL);
-
-    auto* q_v = new wxStaticBoxSizer(wxVERTICAL, p, tx("Versão do Studio"));
-    q_v->GetStaticBox()->SetFont(q_v->GetStaticBox()->GetFont().Bold());
-    m_versao = new wxStaticText(p, wxID_ANY, tx("v" + GUI_App::studio_versao_na_tela()));
-    m_versao->SetFont(m_versao->GetFont().Bold().Scaled(1.6f));
-    q_v->Add(m_versao, 0, wxALL, FromDIP(8));
-    m_versao_situacao = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_v->Add(m_versao_situacao, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-    auto* bv = new wxBoxSizer(wxHORIZONTAL);
-    auto* procurar = new wxButton(p, wxID_ANY, tx("Procurar versão nova"));
-    procurar->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_procurar_versao_nova(true); });
-    auto* copiar = new wxButton(p, wxID_ANY, tx("Copiar dados para o suporte"));
-    copiar->SetToolTip(tx("Copia a versão, o sistema e a conta para colar na conversa com a equipe."));
-    copiar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { copiar_para_o_suporte(); });
-    bv->Add(procurar, 0, wxRIGHT, FromDIP(6));
-    bv->Add(copiar, 0);
-    q_v->Add(bv, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-    raiz->Add(q_v, 0, wxEXPAND | wxALL, b);
-
-    auto* q_a = new wxStaticBoxSizer(wxVERTICAL, p, tx("Ajustes do Nerd"));
-    q_a->GetStaticBox()->SetFont(q_a->GetStaticBox()->GetFont().Bold());
-    m_ajustes = new wxStaticText(p, wxID_ANY, wxEmptyString);
-    q_a->Add(m_ajustes, 0, wxALL, FromDIP(8));
-    auto* ba = new wxBoxSizer(wxHORIZONTAL);
-    auto* conferir = new wxButton(p, wxID_ANY, tx("Procurar ajustes novos"));
-    conferir->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_conferir_ajustes_novos(true); });
-    ba->Add(conferir, 0);
-    q_a->Add(ba, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-    raiz->Add(q_a, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
-    auto* q_h = new wxStaticBoxSizer(wxVERTICAL, p, tx("Ajuda"));
-    q_h->GetStaticBox()->SetFont(q_h->GetStaticBox()->GetFont().Bold());
-    q_h->Add(new wxStaticText(p, wxID_ANY, tx("Os Ajustes do Nerd ficam nas configurações do processo, na aba Mochila de Nerd 3D.\n"
-                                               "O botão laranja Mochila de Nerd, ao lado do Imprimir placa, põe na fila deste computador "
-                                               "e, com a Fábrica, manda para a Fila da Farm do portal.")),
-             0, wxALL, FromDIP(8));
-    auto* portal = new wxButton(p, wxID_ANY, tx("Abrir o portal Mochila de Nerd"));
-    portal->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-        std::string url = wxGetApp().studio_endereco_do_portal();
-        if (url.empty()) url = "https://mochiladenerd.com.br";
-        wxLaunchDefaultBrowser(tx(url));
-    });
-    q_h->Add(portal, 0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-    raiz->Add(q_h, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
-
+    raiz->Add(grade, 0, wxEXPAND | wxALL, b);
     p->SetSizer(raiz);
     return p;
 }
 
 void StudioMochilaPanel::atualizar()
 {
-    // Versão
     const std::string nova = wxGetApp().studio_versao_nova;
-    m_versao_situacao->SetLabel(nova.empty() ? tx("Para conferir se há uma mais nova, toque em Procurar versão nova.")
-                                             : tx("Versão nova no portal: " + nova + ". Toque em Procurar versão nova para baixar."));
-    m_versao_situacao->SetForegroundColour(nova.empty() ? CINZA : LARANJA);
+    m_versao_situacao->SetLabel(nova.empty() ? tx("● Toque em Procurar versão nova para conferir no portal.")
+                                             : tx("● Versão nova no portal: " + nova + ". Toque em Procurar versão nova para baixar."));
+    m_versao_situacao->SetForegroundColour(nova.empty() ? VERDE : LARANJA);
     m_ajustes->SetLabel(tx(wxGetApp().studio_resumo_dos_ajustes()));
 
     encher_contas();
@@ -1387,150 +1519,202 @@ void StudioMochilaPanel::atualizar()
     FitInside();
 }
 
-// Uma linha de conta ou impressora com botões à direita. Os botões agem depois do clique (CallAfter), porque a lista
-// pode ser remontada pelo que eles fazem.
-static void linha_com_botoes(wxWindow* p, wxBoxSizer* alvo, const std::string& texto, const wxColour& cor,
-                             const std::vector<std::pair<std::string, std::function<void()>>>& botoes)
-{
-    auto* l = new wxBoxSizer(wxHORIZONTAL);
-    auto* t = new wxStaticText(p, wxID_ANY, tx(texto));
-    t->SetForegroundColour(cor);
-    t->Wrap(p->FromDIP(620));
-    l->Add(t, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, p->FromDIP(8));
-    for (const auto& b : botoes) {
-        auto* bt = new wxButton(p, wxID_ANY, tx(b.first), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
-        auto faz = b.second;
-        bt->Bind(wxEVT_BUTTON, [faz](wxCommandEvent&) { wxGetApp().CallAfter(faz); });
-        l->Add(bt, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, p->FromDIP(4));
-    }
-    alvo->Add(l, 0, wxEXPAND | wxBOTTOM, p->FromDIP(4));
-}
-
-
 void StudioMochilaPanel::encher_contas()
 {
     NetworkAgent* agente = wxGetApp().getAgent();
+    std::vector<Conexao> conexoes;
+
+    // Portal
     if (agente && agente->is_user_login(ORCA_CLOUD_PROVIDER)) {
         std::string quem = agente->get_user_nickname(ORCA_CLOUD_PROVIDER);
         if (quem.empty()) quem = agente->get_user_name(ORCA_CLOUD_PROVIDER);
-        m_contas_portal->SetLabel(tx("Entrou" + (quem.empty() ? std::string() : " como " + quem) + "."));
-    } else {
-        m_contas_portal->SetLabel(tx("Não entrou. A fila e as impressoras deste computador funcionam sem o portal."));
+        Conexao c{"MN", LARANJA, "Portal Mochila de Nerd", quem.empty() ? "Conta dos Mochileiros" : quem, "Ligada", VERDE};
+        if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
+            for (auto& par : dev->get_my_machine_list()) {
+                MachineObject* obj = par.second;
+                if (!obj || !obj->studio_do_portal) continue;
+                std::string sit = !obj->is_online() ? "Desligada" : obj->studio_situacao.empty() ? situacao_da_impressora(obj) : obj->studio_situacao;
+                StudioHoras::pedir(obj->get_dev_id());
+                c.imps.push_back({nome_da_impressora(obj), into_u8(obj->get_printer_type_display_str()), sit, StudioHoras::texto(obj->get_dev_id())});
+            }
+        }
+        c.menu.push_back({"Abrir o portal", []() {
+            std::string url = wxGetApp().studio_endereco_do_portal();
+            wxLaunchDefaultBrowser(tx(url.empty() ? std::string("https://mochiladenerd.com.br") : url));
+        }});
+        conexoes.push_back(c);
     }
+
+    // Bambu: uma conta ativa na nuvem por vez; as outras ficam guardadas
     const bool bambu = agente && agente->is_user_login(BBL_CLOUD_PROVIDER);
     if (bambu) StudioMarcas::bambu_guardar_a_ativa();
-    const auto contas_b = StudioMarcas::contas_bambu();
-    std::string b;
-    if (bambu) {
-        std::string quem = agente->get_user_name(BBL_CLOUD_PROVIDER);
-        b = "Conta ativa neste computador" + (quem.empty() ? std::string() : ": " + quem) + ".";
-        if (contas_b.size() > 1) b += " Uma conta fica ativa na nuvem por vez; troque com Usar esta.";
-    } else {
-        b = contas_b.empty() ? "Não ligada. Ligue para ver e mandar para as suas impressoras Bambu daqui."
-                             : "Nenhuma conta ativa agora. Escolha uma abaixo.";
-    }
-    m_contas_bambu->SetLabel(tx(b));
-    m_bambu_ligar->SetLabel(tx(bambu ? "+ Outra conta Bambu Lab" : "+ Ligar conta Bambu Lab"));
-    m_bambu_desligar->Show(bambu);
-    std::string imps;
-    for (MachineObject* obj : impressoras_deste_computador()) {
-        StudioHoras::pedir(obj->get_dev_id());
-        std::string l = "- " + nome_da_impressora(obj);
-        if (!obj->printer_type.empty()) l += " (" + nome_do_modelo(obj->printer_type) + ")";
-        l += ": " + situacao_da_impressora(obj);
-        l += obj->is_lan_mode_printer() ? " - rede local" : " - nuvem";
-        const std::string h = StudioHoras::texto(obj->get_dev_id());
-        if (!h.empty()) l += " - " + h;
-        imps += l + "\n";
-    }
-    m_contas_impressoras->SetLabel(tx(imps.empty() ? "Nenhuma impressora Bambu neste computador ainda." : imps));
-
-    // As linhas com botões só são remontadas quando o que mostram mudou
-    const auto contas_a = StudioMarcas::contas_anycubic();
-    const auto marcas_v = StudioMarcas::impressoras();
-    const auto rede     = StudioMarcas::na_rede();
-    std::string assinatura;
-    for (const auto& c : contas_b) assinatura += c.uid + (c.ativa ? "*" : "") + c.nome + "|";
-    for (const auto& c : contas_a) assinatura += std::to_string(c.id) + c.apelido + c.erro + "|";
-    for (const auto& m : marcas_v) assinatura += m.chave + m.situacao + std::to_string(int(m.progresso)) + m.horas + "|";
-    for (const auto& r : rede) assinatura += std::to_string(r.id) + r.nome + r.endereco + "|";
-    static std::string ultima;
-    static bool montado = false;
-    if (montado && assinatura == ultima) return;
-    montado = true;
-    ultima = assinatura;
-    wxWindow* p = m_contas_painel;
-    p->Freeze();
-    m_bambu_contas->Clear(true);
-    m_any_contas->Clear(true);
-    m_rede_lista->Clear(true);
-
-    for (const auto& c : contas_b) {
-        std::vector<std::pair<std::string, std::function<void()>>> bt;
-        const std::string uid = c.uid, nome = c.nome;
-        if (!c.ativa)
-            bt.push_back({"Usar esta", [uid]() {
+    for (const auto& cb : StudioMarcas::contas_bambu()) {
+        const std::string uid = cb.uid;
+        Conexao c{"BL", VERDE, "Bambu Lab - " + (cb.nome.empty() ? cb.uid : cb.nome), "", "", VERDE};
+        if (cb.ativa && bambu) {
+            c.sub    = "Conta ativa na nuvem - neste computador";
+            c.estado = "Ligada";
+            for (MachineObject* obj : impressoras_deste_computador()) {
+                StudioHoras::pedir(obj->get_dev_id());
+                c.imps.push_back({nome_da_impressora(obj), obj->printer_type.empty() ? "" : nome_do_modelo(obj->printer_type),
+                                  situacao_da_impressora(obj) + (obj->is_lan_mode_printer() ? " (rede local)" : ""),
+                                  StudioHoras::texto(obj->get_dev_id())});
+            }
+            c.menu.push_back({"Levar para o portal (Fábrica)", []() { wxGetApp().studio_levar_bambu_ao_portal(); }});
+            c.menu.push_back({"Desligar deste computador", []() { wxGetApp().studio_desligar_conta_bambu(); }});
+        } else {
+            c.sub        = "Guardada - toque em Usar esta para ativar";
+            c.estado     = "Guardada";
+            c.estado_cor = CINZA;
+            c.qtd        = "Ative a conta para ver as impressoras dela.";
+            c.menu.push_back({"Usar esta", [uid]() {
                 std::string texto;
                 if (!StudioMarcas::bambu_usar(uid, texto)) {
                     MessageDialog(wxGetApp().mainframe, tx(texto), tx("Conta Bambu Lab"), wxOK).ShowModal();
                     wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
-                    auto* t = new wxTimer();
-                    t->Bind(wxEVT_TIMER, [t](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); t->Stop(); });
-                    t->StartOnce(1500);
+                    auto* tm = new wxTimer();
+                    tm->Bind(wxEVT_TIMER, [tm](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); tm->Stop(); });
+                    tm->StartOnce(1500);
                 }
                 StudioMochilaPanel::avisar();
             }});
-        if (!c.ativa)
-            bt.push_back({"Esquecer", [uid]() { StudioMarcas::bambu_esquecer(uid); StudioMochilaPanel::avisar(); }});
-        linha_com_botoes(p, m_bambu_contas, (c.ativa ? "● " : "○ ") + (c.nome.empty() ? c.uid : c.nome) + (c.ativa ? " - ativa" : ""),
-                         c.ativa ? VERDE : CINZA, bt);
+            c.menu.push_back({"Esquecer esta conta", [uid]() { StudioMarcas::bambu_esquecer(uid); StudioMochilaPanel::avisar(); }});
+        }
+        conexoes.push_back(c);
+    }
+    // Conta Bambu ligada que ainda não está na lista guardada (o plug-in entrou por fora)
+    if (bambu && StudioMarcas::contas_bambu().empty()) {
+        Conexao c{"BL", VERDE, "Bambu Lab - " + agente->get_user_name(BBL_CLOUD_PROVIDER), "Conta ativa na nuvem - neste computador", "Ligada", VERDE};
+        for (MachineObject* obj : impressoras_deste_computador())
+            c.imps.push_back({nome_da_impressora(obj), obj->printer_type.empty() ? "" : nome_do_modelo(obj->printer_type),
+                              situacao_da_impressora(obj), StudioHoras::texto(obj->get_dev_id())});
+        c.menu.push_back({"Levar para o portal (Fábrica)", []() { wxGetApp().studio_levar_bambu_ao_portal(); }});
+        c.menu.push_back({"Desligar deste computador", []() { wxGetApp().studio_desligar_conta_bambu(); }});
+        conexoes.push_back(c);
     }
 
-    for (const auto& c : contas_a) {
-        int n = 0;
+    // Anycubic
+    const auto marcas_v = StudioMarcas::impressoras();
+    for (const auto& ca : StudioMarcas::contas_anycubic()) {
+        Conexao c{"AC", AZUL, "Anycubic - " + ca.apelido, ca.email.empty() ? "Nuvem da Anycubic - neste computador" : ca.email,
+                  ca.erro.empty() ? "Ligada" : "Entrar de novo", ca.erro.empty() ? VERDE : VERMELHO};
+        if (!ca.erro.empty()) c.sub = ca.erro;
         for (const auto& m : marcas_v)
-            if (m.de_onde == "Nuvem Anycubic - " + c.apelido) ++n;
-        std::string t = c.apelido + (c.email.empty() || c.email.find(c.apelido) == 0 ? "" : " (" + c.email + ")") + " - " +
-                        std::to_string(n) + (n == 1 ? " impressora" : " impressoras");
-        if (!c.erro.empty()) t += " - " + c.erro;
-        const int id = c.id;
-        const std::string apelido = c.apelido;
-        linha_com_botoes(p, m_any_contas, t, c.erro.empty() ? VERDE : VERMELHO,
-                         {{"Entrar de novo", [this]() { ligar_anycubic(); }},
-                          {"Desligar", [id, apelido]() {
-                               MessageDialog dlg(wxGetApp().mainframe, tx("Desligar a conta Anycubic " + apelido + " deste computador?"),
-                                                 tx("Anycubic"), wxYES_NO);
-                               dlg.SetButtonLabel(wxID_YES, tx("Desligar"));
-                               dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
-                               if (dlg.ShowModal() == wxID_YES) StudioMarcas::anycubic_sair(id);
-                           }}});
-    }
-    for (const auto& m : marcas_v) {
-        if (m.marca != "Anycubic") continue;
-        std::string t = "    " + m.nome + (m.modelo.empty() || m.modelo == m.nome ? "" : " (" + m.modelo + ")") + ": " + situacao_da_marca(m);
-        linha_com_botoes(p, m_any_contas, t, CINZA, {});
+            if (m.de_onde == "Nuvem Anycubic - " + ca.apelido)
+                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas});
+        const int id = ca.id;
+        const std::string apelido = ca.apelido;
+        c.menu.push_back({"Entrar de novo", [this]() { ligar_anycubic(); }});
+        c.menu.push_back({"Ligar no portal (Fábrica)", []() { wxGetApp().studio_ligar_anycubic_no_portal(); }});
+        c.menu.push_back({"Desligar deste computador", [id, apelido]() {
+            MessageDialog dlg(wxGetApp().mainframe, tx("Desligar a conta Anycubic " + apelido + " deste computador?"), tx("Anycubic"), wxYES_NO);
+            dlg.SetButtonLabel(wxID_YES, tx("Desligar"));
+            dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
+            if (dlg.ShowModal() == wxID_YES) StudioMarcas::anycubic_sair(id);
+        }});
+        conexoes.push_back(c);
     }
 
-    for (const auto& r : rede) {
-        std::string t = r.nome + " - " + r.marca + (r.modelo.empty() ? "" : " " + r.modelo) + " - " +
-                        (StudioMarcas::jeito_pela_nuvem(r.jeito) ? "nuvem " + StudioMarcas::texto_do_jeito(r.jeito)
-                                                                  : StudioMarcas::texto_do_jeito(r.jeito) + " " + r.endereco);
-        wxColour cor = CINZA;
+    // Outras marcas (cada impressora é uma conexão)
+    for (const auto& r : StudioMarcas::na_rede()) {
+        std::string sig = r.marca.size() >= 2 ? r.marca.substr(0, 2) : r.marca;
+        for (char& ch : sig) ch = (char) std::toupper((unsigned char) ch);
+        Conexao c{sig, wxColour(90, 90, 90), r.nome + " - " + r.marca + (r.modelo.empty() ? "" : " " + r.modelo),
+                  StudioMarcas::jeito_pela_nuvem(r.jeito) ? "Nuvem " + StudioMarcas::texto_do_jeito(r.jeito)
+                                                          : StudioMarcas::texto_do_jeito(r.jeito) + " - " + r.endereco,
+                  "Ligada", VERDE};
         for (const auto& m : marcas_v)
             if (m.chave == "REDE" + std::to_string(r.id)) {
-                t += " - " + situacao_da_marca(m);
-                if (!m.horas.empty()) t += " - " + m.horas;
-                cor = m.situacao == "desligada" ? VERMELHO : VERDE;
+                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas});
+                if (m.situacao == "desligada") { c.estado = "Desligada"; c.estado_cor = VERMELHO; }
             }
         const int id = r.id;
         const std::string nome = r.nome;
-        linha_com_botoes(p, m_rede_lista, t, cor,
-                         {{"Tirar", [id, nome]() {
-                              MessageDialog dlg(wxGetApp().mainframe, tx("Tirar " + nome + " deste computador?"), tx("Impressora"), wxYES_NO);
-                              dlg.SetButtonLabel(wxID_YES, tx("Tirar"));
-                              dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
-                              if (dlg.ShowModal() == wxID_YES) StudioMarcas::tirar_na_rede(id);
-                          }}});
+        c.menu.push_back({"Tirar deste computador", [id, nome]() {
+            MessageDialog dlg(wxGetApp().mainframe, tx("Tirar " + nome + " deste computador?"), tx("Impressora"), wxYES_NO);
+            dlg.SetButtonLabel(wxID_YES, tx("Tirar"));
+            dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
+            if (dlg.ShowModal() == wxID_YES) StudioMarcas::tirar_na_rede(id);
+        }});
+        conexoes.push_back(c);
+    }
+
+    // Só remonta os cartões quando o que mostram mudou
+    std::string assinatura;
+    for (const auto& c : conexoes) {
+        assinatura += c.nome + c.sub + c.estado + std::to_string(c.imps.size()) + "|";
+        for (const auto& i : c.imps) assinatura += i.situacao + i.horas + ";";
+    }
+    static std::string ultima;
+    static bool montado = false;
+    if (montado && assinatura == ultima) return;
+    montado = true;
+    ultima  = assinatura;
+
+    wxWindow* p = m_contas_painel;
+    p->Freeze();
+    m_bambu_contas->Clear(true);
+    if (conexoes.empty()) {
+        auto* v = new wxStaticText(p, wxID_ANY, tx("Nenhuma conexão ainda. Toque em + Nova conexão para ligar o portal, "
+                                                   "uma conta Bambu Lab ou Anycubic, ou uma impressora de outra marca."));
+        v->SetForegroundColour(CINZA);
+        m_bambu_contas->Add(v, 0, wxTOP, FromDIP(10));
+    }
+    for (const auto& c : conexoes) {
+        auto* card = cartao(p);
+        auto* l = new wxBoxSizer(wxHORIZONTAL);
+        auto* sig = new wxPanel(card, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(44), FromDIP(44)));
+        sig->SetBackgroundColour(c.cor);
+        auto* sigt = new wxStaticText(sig, wxID_ANY, tx(c.sigla));
+        sigt->SetForegroundColour(*wxWHITE);
+        sigt->SetFont(sigt->GetFont().Bold().Scaled(1.15f));
+        auto* ss = new wxBoxSizer(wxVERTICAL);
+        ss->AddStretchSpacer();
+        ss->Add(sigt, 0, wxALIGN_CENTER_HORIZONTAL);
+        ss->AddStretchSpacer();
+        sig->SetSizer(ss);
+        l->Add(sig, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(10));
+
+        auto* meio = new wxBoxSizer(wxVERTICAL);
+        auto* linha1 = new wxBoxSizer(wxHORIZONTAL);
+        auto* nome = new wxStaticText(card, wxID_ANY, tx(c.nome));
+        nome->SetFont(nome->GetFont().Bold().Scaled(1.1f));
+        linha1->Add(nome, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+        auto* est = new wxStaticText(card, wxID_ANY, tx(c.estado));
+        est->SetForegroundColour(c.estado_cor);
+        est->SetFont(est->GetFont().Bold());
+        linha1->Add(est, 0, wxALIGN_CENTER_VERTICAL);
+        meio->Add(linha1, 0);
+        auto* sub = new wxStaticText(card, wxID_ANY, tx(c.sub));
+        sub->SetForegroundColour(CINZA);
+        meio->Add(sub, 0, wxTOP, FromDIP(2));
+        l->Add(meio, 1, wxALIGN_CENTER_VERTICAL);
+
+        const std::string qtd = c.imps.empty() ? std::string()
+                                               : std::to_string(c.imps.size()) + (c.imps.size() == 1 ? " impressora" : " impressoras");
+        auto* q = new wxStaticText(card, wxID_ANY, tx(qtd));
+        l->Add(q, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+        auto* ver = botao_laranja(card, "Ver impressoras");
+        const Conexao copia = c;
+        ver->Bind(wxEVT_BUTTON, [this, copia](wxCommandEvent&) { ver_impressoras(this, copia); });
+        l->Add(ver, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        if (!c.menu.empty()) {
+            auto* mais = new wxButton(card, wxID_ANY, tx("⋯"), wxDefaultPosition, wxSize(FromDIP(36), -1));
+            const auto acoes = c.menu;
+            mais->Bind(wxEVT_BUTTON, [mais, acoes](wxCommandEvent&) {
+                wxMenu menu;
+                for (const auto& a : acoes) {
+                    const int id = wxWindow::NewControlId();
+                    menu.Append(id, tx(a.first));
+                    auto f = a.second;
+                    menu.Bind(wxEVT_MENU, [f](wxCommandEvent&) { wxGetApp().CallAfter(f); }, id);
+                }
+                mais->PopupMenu(&menu, 0, mais->GetSize().GetHeight());
+            });
+            l->Add(mais, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+        }
+        card->SetSizer(l);
+        m_bambu_contas->Add(card, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
     }
     p->Layout();
     p->Thaw();
@@ -2169,6 +2353,14 @@ void StudioMochilaPanel::mandar(const std::string& id, const std::string& prefer
     m_escolhido = id;
     encher_fila(true);
     mostrar_detalhes();
+}
+
+void StudioMochilaPanel::mandar_agora(const std::string& id, const std::string& preferida)
+{
+    StudioMochilaPanel* p = aba_aberta().get();
+    if (!p) return;
+    p->encher_fila(true);
+    p->mandar(id, preferida);
 }
 
 void StudioMochilaPanel::vigiar()

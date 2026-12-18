@@ -65,21 +65,23 @@ function DesenharMaker() {
 		var foto = document.createElement("div"); foto.className = "MakerFoto";
 		if (a.capa) { var img = document.createElement("img"); img.loading = "lazy"; img.src = a.capa; img.alt = ""; foto.appendChild(img); }
 		if (a.formato) { var f = document.createElement("span"); f.className = "MakerFormato"; f.textContent = a.formato.toUpperCase(); foto.appendChild(f); }
+		if (a.personalizado) { var pz = document.createElement("span"); pz.className = "MakerPers"; pz.textContent = "PERSONALIZADO"; foto.appendChild(pz); }
 		c.appendChild(foto);
 		var t = document.createElement("div"); t.className = "MakerTitulo"; t.textContent = a.titulo; t.title = a.titulo; c.appendChild(t);
 		var s = document.createElement("div"); s.className = "MakerSub";
 		s.textContent = (a.categoria ? a.categoria + " · " : "") + a.downloads + (a.downloads === 1 ? " download" : " downloads");
 		c.appendChild(s);
 		var b = document.createElement("button");
+		// 1.12.09: STL/3MF comum baixa na hora e abre no Studio; o personalizado abre a página dele no portal
 		if (a.abrir) {
-			b.className = "MakerBtn"; b.textContent = "Abrir no Studio";
+			b.className = "MakerBtn"; b.textContent = "Baixar e abrir";
 			b.onclick = function () {
 				OpenUrlInLocalBrowser("orcaslicer://open?file=" + encodeURIComponent(a.abrir));
-				b.textContent = "Abrindo..."; setTimeout(function () { b.textContent = "Abrir no Studio"; }, 4000);
+				b.textContent = "Baixando..."; setTimeout(function () { b.textContent = "Baixar e abrir"; }, 4000);
 			};
 		} else {
 			b.className = "MakerBtn MakerBtn2";
-			b.textContent = a.preco_cents ? "Ver no portal (pago)" : "Ver no portal (mochileiros)";
+			b.textContent = a.personalizado ? "Personalizar no portal" : (a.preco_cents ? "Ver no portal (pago)" : "Ver no portal (mochileiros)");
 			b.onclick = function () { OpenUrlInLocalBrowser(a.pagina); };
 		}
 		c.appendChild(b);

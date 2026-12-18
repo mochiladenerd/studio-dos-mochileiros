@@ -157,6 +157,7 @@
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "StudioFarmDialog.hpp"
 #include "StudioOrdemDialog.hpp"
+#include "StudioImprimirDialog.hpp"
 #include "StudioMochilaPanel.hpp"
 #include <wx/timer.h>
 #include <wx/defs.h>
@@ -903,7 +904,7 @@ bool MainFrame::handle_global_shortcut(const KeyChord& chord)
     case Shortcut::PrintPlate:
         m_plater->apply_background_progress();
         m_print_enable = get_enable_print_status();
-        m_print_btn->Enable(m_print_enable);
+        { m_print_btn->Enable(m_print_enable); studio_acertar_botao(); }
         if (m_print_enable) {
             if (wxGetApp().preset_bundle->use_bbl_network() || wxGetApp().app_config->get_bool("use_printer_agents"))
                 wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_PLATE));
@@ -1460,6 +1461,7 @@ void MainFrame::show_option(bool show)
             m_print_btn->Hide();
             m_slice_option_btn->Hide();
             m_print_option_btn->Hide();
+            if (m_studio_mochila_panel) m_studio_mochila_panel->Hide();
             Layout();
         }
     } else {
@@ -1468,6 +1470,7 @@ void MainFrame::show_option(bool show)
             m_print_btn->Show();
             m_slice_option_btn->Show();
             m_print_option_btn->Show();
+            if (m_studio_mochila_panel) m_studio_mochila_panel->Show();
             Layout();
         }
     }
@@ -2243,8 +2246,7 @@ std::vector<MainFrame::PrintSelectType> MainFrame::available_print_actions() con
         // ThirdParty actions
         // Studio dos Mochileiros: com a conta dos Mochileiros, a janela de envio da Farm (agora, separação, fila, lote ou
         // exportar). Sem a conta, nada muda para quem usa o próprio servidor de impressão.
-        if (wxGetApp().is_user_login(ORCA_CLOUD_PROVIDER))
-            actions.push_back(eStudioFarm);
+        // 1.12.09: o Imprimir placa fica o do Orca; o envio pela Farm é do Imprimir como Mochileiro
         actions.push_back(eSendGcode);
         // Orca: when the printer accepts a .gcode.3mf (the "Support 3MF as gcode" option),
         // also offer exporting the sliced .gcode.3mf bundle
@@ -2288,7 +2290,7 @@ void MainFrame::select_print_action(PrintSelectType select_type)
     m_print_select = select_type;
     remember_print_select(select_type);
     m_print_enable = get_enable_print_status();
-    m_print_btn->Enable(m_print_enable);
+    { m_print_btn->Enable(m_print_enable); studio_acertar_botao(); }
     this->Layout();
     fit_tab_labels(); // ORCA on label change
 }
@@ -2370,7 +2372,10 @@ wxBoxSizer* MainFrame::create_side_tools()
     {
         auto* mochila_panel = new wxPanel(this, wxID_ANY);
         mochila_panel->SetBackgroundColour(StateColor::darkModeColorFor(wxColour("#3B4446")));
-        m_studio_mochila_btn = new SideButton(mochila_panel, wxString::FromUTF8("Mochila de Nerd ▾"), "");
+        // 1.12.09 (Hugo, 18/12/2026): "Imprimir como Mochileiro", que abre a janela no molde do Imprimir placa; a
+        // setinha ao lado traz os atalhos. Só em Preparar e Pré-visualizar, ativo pela mesma regra do Imprimir placa.
+        m_studio_mochila_panel = mochila_panel;
+        m_studio_mochila_btn = new SideButton(mochila_panel, wxString::FromUTF8("Imprimir como Mochileiro"), "");
         StateColor laranja(std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed),
                            std::pair<wxColour, int>(wxColour(250, 145, 50), StateColor::Hovered),
                            std::pair<wxColour, int>(wxColour(240, 122, 16), StateColor::Normal));
@@ -2380,24 +2385,36 @@ wxBoxSizer* MainFrame::create_side_tools()
         m_studio_mochila_btn->SetCornerRadius(FromDIP(12));
         m_studio_mochila_btn->SetExtraSize(wxSize(FromDIP(38), FromDIP(10)));
         m_studio_mochila_btn->SetMinSize(wxSize(-1, FromDIP(24)));
-        m_studio_mochila_btn->SetToolTip(wxString::FromUTF8("Imprimir agora, Nova ordem de serviço e Juntar a uma ordem, pela Fila da Farm do portal"));
-        m_studio_mochila_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        m_studio_mochila_btn->SetToolTip(wxString::FromUTF8("Imprimir pelo portal (Fila da Farm) ou neste computador"));
+        m_studio_mochila_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CallAfter([this]() { studio_abrir_mochila(4); }); });
+        m_studio_mochila_seta = new SideButton(mochila_panel, wxString::FromUTF8("▾"), "");
+        m_studio_mochila_seta->SetBackgroundColor(laranja);
+        m_studio_mochila_seta->SetBorderColor(laranja);
+        m_studio_mochila_seta->SetCornerRadius(FromDIP(12));
+        m_studio_mochila_seta->SetExtraSize(wxSize(FromDIP(14), FromDIP(10)));
+        m_studio_mochila_seta->SetMinSize(wxSize(-1, FromDIP(24)));
+        m_studio_mochila_seta->SetToolTip(wxString::FromUTF8("Imprimir agora, Nova ordem de serviço, Juntar a uma ordem ou Pôr na fila deste computador"));
+        m_studio_mochila_seta->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             wxMenu menu;
             const int id_agora = wxWindow::NewControlId(), id_nova = wxWindow::NewControlId(), id_juntar = wxWindow::NewControlId();
             const int id_fila = wxWindow::NewControlId();
+            menu.Append(wxID_ANY, wxString::FromUTF8("Pelo portal (Fábrica)"))->Enable(false);
             menu.Append(id_agora, wxString::FromUTF8("Imprimir agora - uma impressora do portal, no topo da fila"));
             menu.Append(id_nova, wxString::FromUTF8("Nova ordem de serviço - entra na Fila da Farm"));
             menu.Append(id_juntar, wxString::FromUTF8("Juntar a uma ordem aberta - põe esta placa numa OP da fila"));
             menu.AppendSeparator();
+            menu.Append(wxID_ANY, wxString::FromUTF8("Neste computador"))->Enable(false);
             menu.Append(id_fila, wxString::FromUTF8("Pôr na fila deste computador - sem o portal, para mandar depois"));
             menu.Bind(wxEVT_MENU, [this, id_agora, id_juntar, id_fila](wxCommandEvent& e) {
                 const int modo = e.GetId() == id_agora ? 0 : e.GetId() == id_juntar ? 2 : e.GetId() == id_fila ? 3 : 1;
                 CallAfter([this, modo]() { studio_abrir_mochila(modo); });
             });
-            m_studio_mochila_btn->PopupMenu(&menu, 0, m_studio_mochila_btn->GetSize().GetHeight());
+            m_studio_mochila_seta->PopupMenu(&menu, 0, m_studio_mochila_seta->GetSize().GetHeight());
         });
         auto* mochila_sizer = new wxBoxSizer(wxHORIZONTAL);
         mochila_sizer->Add(m_studio_mochila_btn, 0, wxALIGN_CENTER_VERTICAL);
+        mochila_sizer->Add(FromDIP(2), 0, 0, 0, 0);
+        mochila_sizer->Add(m_studio_mochila_seta, 0, wxALIGN_CENTER_VERTICAL);
         mochila_panel->SetSizer(mochila_sizer);
         sizer->Add(FromDIP(10), 0, 0, 0, 0);
         sizer->Add(mochila_panel, 0, wxALIGN_CENTER_VERTICAL);
@@ -2535,7 +2552,7 @@ wxBoxSizer* MainFrame::create_side_tools()
                 m_plater->apply_background_progress();
                 // check valid of print
                 m_print_enable = get_enable_print_status();
-                m_print_btn->Enable(m_print_enable);
+                { m_print_btn->Enable(m_print_enable); studio_acertar_botao(); }
                 if (m_print_enable) {
                     if (m_print_select == ePrintAll)
                         wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_ALL));
@@ -2562,7 +2579,7 @@ wxBoxSizer* MainFrame::create_side_tools()
             else if (m_print_select == eStudioFarm) {
                 m_plater->apply_background_progress();
                 m_print_enable = get_enable_print_status();
-                m_print_btn->Enable(m_print_enable);
+                { m_print_btn->Enable(m_print_enable); studio_acertar_botao(); }
                 if (m_print_enable)
                     StudioFarmDialog::abrir(m_plater);
             }
@@ -2864,7 +2881,7 @@ void MainFrame::update_slice_print_status(SlicePrintEventType event, bool can_sl
     bool old_slice_status = m_slice_btn->IsEnabled();
 
     BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(" m_slice_select %1%: can_slice= %2%, can_print %3%, enable_slice %4%, enable_print %5% ")%m_slice_select % can_slice %can_print %enable_slice %enable_print;
-    m_print_btn->Enable(enable_print);
+    { m_print_btn->Enable(enable_print); studio_acertar_botao(); }
     m_slice_btn->Enable(enable_slice);
     m_slice_enable = enable_slice;
     m_print_enable = enable_print;
@@ -4596,7 +4613,7 @@ void MainFrame::set_print_button_to_default(PrintSelectType select_type)
     // get_enable_print_status() already applies can_send_gcode() to the actions that need it
     if (m_print_enable)
         m_print_enable = get_enable_print_status();
-    m_print_btn->Enable(m_print_enable);
+    { m_print_btn->Enable(m_print_enable); studio_acertar_botao(); }
     this->Layout();
 }
 
@@ -5084,7 +5101,9 @@ void MainFrame::studio_abrir_mochila(int modo)
         return;
     }
     if (plate && plate->is_slice_result_ready_for_print()) {
-        if (modo == 3)
+        if (modo == 4)
+            StudioImprimirDialog::abrir(m_plater);
+        else if (modo == 3)
             StudioMochilaPanel::por_na_fila(m_plater);
         else
             StudioOrdemDialog::abrir(m_plater, (StudioOrdemDialog::Modo) modo);
@@ -5108,6 +5127,15 @@ void MainFrame::studio_fatiar_tudo_e_abrir()
     wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_ALL));
     m_tabpanel->SelectPageByName(TAB_ID_PREVIEW);
     m_studio_timer_fatiar->Start(500);
+}
+
+// 1.12.09: o Imprimir como Mochileiro segue o Imprimir placa (ativo e apagado juntos)
+void MainFrame::studio_acertar_botao()
+{
+    if (!m_print_btn) return;
+    const bool ativo = m_print_btn->IsEnabled();
+    if (m_studio_mochila_btn && m_studio_mochila_btn->IsEnabled() != ativo) m_studio_mochila_btn->Enable(ativo);
+    if (m_studio_mochila_seta && m_studio_mochila_seta->IsEnabled() != ativo) m_studio_mochila_seta->Enable(ativo);
 }
 
 void MainFrame::studio_mostrar_versao_nova(const std::string& versao)
