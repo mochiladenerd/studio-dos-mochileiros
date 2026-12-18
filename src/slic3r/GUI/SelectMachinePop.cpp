@@ -203,8 +203,14 @@ void MachineObjectPanel::doRender(wxDC &dc)
     wxString studio_codigo;  // Studio dos Mochileiros: 2ª linha com o nome completo da impressora na Farm
     if (m_info) {
         dev_name = from_u8(m_info->get_dev_name());
-        if (!m_info->studio_codigo.empty() && m_info->studio_codigo != m_info->get_dev_name())
-            studio_codigo = from_u8(m_info->studio_codigo);
+        // 1.12.09 (Hugo, 18/12/2026): a 2ª linha diz o tipo da impressora (A1, A1 Combo, P1S...); o código completo da
+        // Farm fica na dica ao parar o mouse
+        wxString modelo = m_info->get_printer_type_display_str();
+        if (modelo.StartsWith("Bambu Lab ")) modelo = modelo.Mid(10);
+        if (!m_info->studio_do_portal && !modelo.Contains("Combo") && m_info->HasAms() &&
+            (modelo == "A1" || modelo == "A1 mini" || modelo == "P1S" || modelo == "P2S"))
+            modelo += " Combo";
+        studio_codigo = modelo;
         // 1.12.08: as horas impressas (histórico da nuvem Bambu) na linha de baixo
         if (!m_info->studio_do_portal) {
             const std::string horas = StudioHoras::texto(m_info->get_dev_id());
