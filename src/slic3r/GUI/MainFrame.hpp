@@ -568,7 +568,9 @@ public:
     wxTimer*      m_studio_timer_fatiar{ nullptr };
     int           m_studio_modo_pendente{ -1 };
     int           m_studio_espera_fatiar{ 0 };
+    bool          m_studio_esperar_todas{ false };   // 1.12.07: esperando o Fatiar tudo para abrir a Nova ordem
     void          studio_abrir_mochila(int modo);
+    void          studio_fatiar_tudo_e_abrir();
     void          studio_mostrar_versao_nova(const std::string& versao);
 
     SidePopup*  m_slice_option_pop_up{ nullptr };

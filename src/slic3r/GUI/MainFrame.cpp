@@ -2426,7 +2426,18 @@ wxBoxSizer* MainFrame::create_side_tools()
         m_studio_timer_fatiar = new wxTimer(this);
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
             PartPlate* plate = m_plater ? m_plater->get_partplate_list().get_curr_plate() : nullptr;
-            if (plate && plate->is_slice_result_ready_for_print()) {
+            if (m_studio_esperar_todas) {
+                if (StudioOrdemDialog::todas_fatiadas(m_plater)) {
+                    m_studio_timer_fatiar->Stop();
+                    m_studio_esperar_todas = false;
+                    m_studio_modo_pendente = -1;
+                    StudioOrdemDialog::abrir(m_plater, StudioOrdemDialog::Nova, true);
+                } else if (++m_studio_espera_fatiar > 2400) {   // 20 minutos
+                    m_studio_timer_fatiar->Stop();
+                    m_studio_esperar_todas = false;
+                    m_studio_modo_pendente = -1;
+                }
+            } else if (plate && plate->is_slice_result_ready_for_print()) {
                 m_studio_timer_fatiar->Stop();
                 const int modo = m_studio_modo_pendente;
                 m_studio_modo_pendente = -1;
@@ -5049,8 +5060,16 @@ void MainFrame::studio_abrir_mochila(int modo)
         return;
     PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
     const bool todas = m_plater->get_preview_canvas3D() && m_plater->get_preview_canvas3D()->is_all_plates_selected();
+    if (todas && modo == StudioOrdemDialog::Nova) {
+        // 1.12.07: com "todas as placas" na Pré-visualizar, a Nova ordem leva o projeto todo (cada placa vira uma mesa)
+        if (StudioOrdemDialog::todas_fatiadas(m_plater))
+            StudioOrdemDialog::abrir(m_plater, StudioOrdemDialog::Nova, true);
+        else
+            studio_fatiar_tudo_e_abrir();
+        return;
+    }
     if (todas) {
-        MessageDialog dlg(this, wxString::FromUTF8("Escolha uma placa só para mandar pela Mochila de Nerd."),
+        MessageDialog dlg(this, wxString::FromUTF8("Imprimir agora, Juntar e a fila deste computador mandam uma placa só: escolha a placa na Pré-visualizar. Para várias placas, use Nova ordem de serviço."),
                           wxString::FromUTF8("Mochila de Nerd"), wxOK | wxICON_INFORMATION);
         dlg.ShowModal();
         return;
@@ -5065,6 +5084,19 @@ void MainFrame::studio_abrir_mochila(int modo)
     m_studio_modo_pendente = modo;
     m_studio_espera_fatiar = 0;
     wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_PLATE));
+    m_tabpanel->SelectPageByName(TAB_ID_PREVIEW);
+    m_studio_timer_fatiar->Start(500);
+}
+
+// 1.12.07: o "Fatiar todas as placas" da Nova ordem fatia o projeto todo e abre a janela de novo quando terminar.
+void MainFrame::studio_fatiar_tudo_e_abrir()
+{
+    if (!m_plater)
+        return;
+    m_studio_modo_pendente = StudioOrdemDialog::Nova;
+    m_studio_esperar_todas = true;
+    m_studio_espera_fatiar = 0;
+    wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_ALL));
     m_tabpanel->SelectPageByName(TAB_ID_PREVIEW);
     m_studio_timer_fatiar->Start(500);
 }

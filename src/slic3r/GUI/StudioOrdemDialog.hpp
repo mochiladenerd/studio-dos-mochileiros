@@ -35,10 +35,14 @@ class StudioOrdemDialog : public DPIDialog
 public:
     enum Modo { Agora = 0, Nova = 1, Juntar = 2 };
 
-    // Abre para a placa atual (o botão só chama com a placa fatiada).
-    static void abrir(Plater* plater, Modo modo);
+    // Abre para a placa atual (o botão só chama com a placa fatiada). Com todas = true (Pré-visualizar em "todas as
+    // placas"), a Nova ordem já vem com todas as placas marcadas.
+    static void abrir(Plater* plater, Modo modo, bool todas = false);
+    // 1.12.07: as placas com peça e se todas elas já estão fatiadas (a Nova ordem com várias placas manda o projeto todo).
+    static std::vector<int> placas_com_peca(Plater* plater);
+    static bool todas_fatiadas(Plater* plater);
 
-    StudioOrdemDialog(Plater* plater, Modo modo);
+    StudioOrdemDialog(Plater* plater, Modo modo, bool todas = false);
 
 protected:
     void on_dpi_changed(const wxRect& suggested_rect) override;
@@ -46,7 +50,8 @@ protected:
 private:
     struct Imp  { std::string chave, nome, modelo, estado; bool online{false}; };
     struct Item { std::string id, nome; };
-    struct Cor  { std::string chave, rotulo; wxChoice* escolha{nullptr}; };
+    // escolha: 0 = o do arquivo, 1 = por tipo e cor (tipo e corn), 2+ = um filamento exato do cadastro
+    struct Cor  { std::string chave, rotulo, tipo_arquivo; wxChoice* escolha{nullptr}; wxChoice* tipo{nullptr}; wxChoice* corn{nullptr}; };
 
     Plater*        m_plater{nullptr};
     int            m_placa{1};
@@ -59,6 +64,8 @@ private:
     std::vector<Imp>         m_imps;
     std::vector<Item>        m_grupos, m_tipos_mesa, m_loops, m_filamentos, m_ordens, m_pedidos, m_clientes;
     std::vector<Cor>         m_cores;
+    std::vector<std::string> m_tipos_fil, m_cores_nome;   // tipos de filamento e nomes de cor da conta
+    std::vector<int>         m_placas_idx;                // índice (0..) de cada linha do m_placas
     std::vector<std::string> m_chaves_marcaveis;   // as impressoras do m_lista, na ordem
 
     wxRadioButton* m_r_agora{nullptr};
@@ -95,6 +102,8 @@ private:
     wxChoice*      m_onde{nullptr};
     wxChoice*      m_grupo{nullptr};
     wxCheckListBox* m_lista{nullptr};
+    wxCheckListBox* m_placas{nullptr};
+    Button*        m_fatiar_tudo{nullptr};
     wxChoice*      m_como{nullptr};
     wxStaticText*  m_dica_como{nullptr};
 
@@ -111,6 +120,7 @@ private:
     void montar_nova(wxWindow* pai);
     void montar_juntar(wxWindow* pai);
     void ler_cores_da_placa();
+    std::vector<int> placas_marcadas() const;
     void encher(const std::string& corpo);
     void buscar_clientes();
     void atualizar();

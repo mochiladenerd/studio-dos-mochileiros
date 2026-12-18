@@ -12,6 +12,9 @@
 #include <wx/sizer.h>
 #include <wx/statbox.h>
 #include <wx/stattext.h>
+#include <wx/choice.h>
+#include <wx/checkbox.h>
+#include <wx/timer.h>
 #include <wx/utils.h>
 #include <wx/weakref.h>
 
@@ -27,6 +30,10 @@
 #include "Plater.hpp"
 #include "PartPlate.hpp"
 #include "Jobs/PrintJob.hpp"
+#include "GLToolbar.hpp"
+#include "DeviceManager.hpp"
+#include "DeviceCore/DevManager.h"
+#include "libslic3r/AppConfig.hpp"
 #include "libslic3r/Utils.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "slic3r/Utils/CloudProvider.hpp"
@@ -236,6 +243,36 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     botao("Tirar da fila", [this]() { tirar(); });
     botao("Limpar as já mandadas", [this]() { limpar_mandadas(); });
     fila->Add(botoes, 0, wxALL, FromDIP(8));
+
+    // 1.12.07: avisar quando a impressora terminar e oferecer a próxima
+    auto* l_aviso = new wxBoxSizer(wxHORIZONTAL);
+    m_aviso_livre = new wxCheckBox(this, wxID_ANY, tx("Avisar quando esta impressora terminar e oferecer a próxima:"));
+    m_aviso_livre->SetToolTip(tx("O Studio não manda sozinho: a peça que acabou está na mesa. Ele avisa, você tira a peça "
+                                 "e toca em Mandar a próxima."));
+    m_imp_aviso = new wxChoice(this, wxID_ANY);
+    l_aviso->Add(m_aviso_livre, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+    l_aviso->Add(m_imp_aviso, 1, wxALIGN_CENTER_VERTICAL);
+    fila->Add(l_aviso, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
+    if (AppConfig* cfg = wxGetApp().app_config)
+        m_aviso_livre->SetValue(cfg->get("studio_fila_avisar") == "1");
+    m_aviso_livre->Bind(wxEVT_CHECKBOX, [this](wxCommandEvent&) {
+        if (AppConfig* cfg = wxGetApp().app_config) {
+            cfg->set("studio_fila_avisar", m_aviso_livre->GetValue() ? "1" : "0");
+            cfg->save();
+        }
+        m_estava_imprimindo = false;
+    });
+    m_imp_aviso->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        const int s = m_imp_aviso->GetSelection();
+        if (AppConfig* cfg = wxGetApp().app_config) {
+            cfg->set("studio_fila_impressora", s > 0 && s < (int) m_imp_ids.size() ? m_imp_ids[s] : "");
+            cfg->save();
+        }
+        m_estava_imprimindo = false;
+    });
+    m_vigia = new wxTimer(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { vigiar(); }, m_vigia->GetId());
+    m_vigia->Start(10000);
     colunas->Add(q_fila, 3, wxEXPAND | wxRIGHT, borda);
 
     // Direita: versão, contas e ajuda
@@ -317,8 +354,67 @@ void StudioMochilaPanel::atualizar()
     m_contas->SetLabel(tx(c));
 
     encher_fila();
+    encher_impressoras();
     Layout();
     FitInside();
+}
+
+// As impressoras deste computador (Bambu da conta ligada e as da rede), sem as do portal: a Farm cuida delas.
+void StudioMochilaPanel::encher_impressoras()
+{
+    if (!m_imp_aviso) return;
+    std::string guardada;
+    if (AppConfig* cfg = wxGetApp().app_config) guardada = cfg->get("studio_fila_impressora");
+    const int antes = m_imp_aviso->GetSelection();
+    if (antes > 0 && antes < (int) m_imp_ids.size()) guardada = m_imp_ids[antes];
+    m_imp_aviso->Clear();
+    m_imp_ids.clear();
+    m_imp_aviso->Append(tx("Escolha a impressora"));
+    m_imp_ids.push_back("");
+    int sel = 0;
+    DeviceManager* dev = wxGetApp().getDeviceManager();
+    if (dev) {
+        for (auto& par : dev->get_my_machine_list()) {
+            MachineObject* obj = par.second;
+            if (!obj || obj->studio_do_portal) continue;
+            m_imp_aviso->Append(tx(obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name()));
+            m_imp_ids.push_back(obj->get_dev_id());
+            if (obj->get_dev_id() == guardada) sel = (int) m_imp_ids.size() - 1;
+        }
+    }
+    if (m_imp_ids.size() == 1) m_imp_aviso->SetString(0, tx("Nenhuma impressora deste computador"));
+    m_imp_aviso->SetSelection(sel);
+}
+
+void StudioMochilaPanel::vigiar()
+{
+    if (!m_aviso_livre || !m_aviso_livre->GetValue() || m_perguntando) return;
+    const int s = m_imp_aviso ? m_imp_aviso->GetSelection() : 0;
+    if (s <= 0 || s >= (int) m_imp_ids.size()) return;
+    DeviceManager* dev = wxGetApp().getDeviceManager();
+    if (!dev) return;
+    auto lista = dev->get_my_machine_list();
+    auto achou = lista.find(m_imp_ids[s]);
+    if (achou == lista.end() || !achou->second) return;
+    MachineObject* obj = achou->second;
+    const bool imprimindo = obj->is_in_printing();
+    const bool terminou = m_estava_imprimindo && !imprimindo;
+    m_estava_imprimindo = imprimindo;
+    if (!terminou) return;
+    encher_fila();
+    if (m_esperando.empty()) return;
+    const std::string nome = obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name();
+    const Item& prox = m_esperando[0];
+    m_perguntando = true;
+    if (wxGetApp().mainframe) wxGetApp().mainframe->RequestUserAttention();
+    MessageDialog dlg(this, tx(nome + " terminou.\n\nTire a peça da mesa antes. A próxima da fila é " + prox.nome + " (placa " +
+                               std::to_string(prox.placa) + ")."),
+                      tx("Fila deste computador"), wxYES_NO | wxICON_INFORMATION);
+    dlg.SetButtonLabel(wxID_YES, tx("Mandar a próxima"));
+    dlg.SetButtonLabel(wxID_NO, tx("Agora não"));
+    const int r = dlg.ShowModal();
+    m_perguntando = false;
+    if (r == wxID_YES) abrir_e_imprimir(0, m_imp_ids[s]);
 }
 
 void StudioMochilaPanel::encher_fila()
@@ -372,9 +468,9 @@ void StudioMochilaPanel::mover(int de, int para)
         m_lista->SetItemState(para, wxLIST_STATE_SELECTED, wxLIST_STATE_SELECTED);
 }
 
-void StudioMochilaPanel::abrir_e_imprimir()
+void StudioMochilaPanel::abrir_e_imprimir(int forcar, const std::string& impressora)
 {
-    int i = escolhido();
+    int i = forcar >= 0 ? forcar : escolhido();
     if (i < 0 && !m_esperando.empty()) i = 0;   // nenhuma escolhida: a primeira da fila
     if (i < 0) return;
     const Item escolhida = m_esperando[i];
@@ -400,6 +496,14 @@ void StudioMochilaPanel::abrir_e_imprimir()
     plater->load_project(tx(escolhida.arquivo));
     if (wxGetApp().mainframe)
         wxGetApp().mainframe->select_tab(wxString(TAB_ID_PREVIEW));
+    if (!impressora.empty()) {
+        // Veio do aviso: a impressora que terminou já fica escolhida e abre o Imprimir placa
+        if (DeviceManager* dev = wxGetApp().getDeviceManager()) dev->set_selected_machine(impressora);
+        plater->CallAfter([plater]() {
+            plater->apply_background_progress();
+            wxPostEvent(plater, SimpleEvent(EVT_GLTOOLBAR_PRINT_PLATE));
+        });
+    }
 }
 
 void StudioMochilaPanel::tirar()

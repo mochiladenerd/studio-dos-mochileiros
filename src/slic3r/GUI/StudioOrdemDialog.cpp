@@ -113,15 +113,38 @@ std::string GUI_App::studio_versao_na_tela()
     return buf;
 }
 
-void StudioOrdemDialog::abrir(Plater* plater, Modo modo)
+void StudioOrdemDialog::abrir(Plater* plater, Modo modo, bool todas)
 {
     if (!plater)
         return;
-    StudioOrdemDialog dlg(plater, modo);
+    StudioOrdemDialog dlg(plater, modo, todas);
     dlg.ShowModal();
 }
 
-StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial)
+std::vector<int> StudioOrdemDialog::placas_com_peca(Plater* plater)
+{
+    std::vector<int> v;
+    if (!plater) return v;
+    PartPlateList& lista = plater->get_partplate_list();
+    for (int i = 0; i < lista.get_plate_count(); ++i) {
+        PartPlate* pl = lista.get_plate(i);
+        if (pl && !pl->empty()) v.push_back(i);
+    }
+    return v;
+}
+
+bool StudioOrdemDialog::todas_fatiadas(Plater* plater)
+{
+    const auto v = placas_com_peca(plater);
+    if (v.empty()) return false;
+    for (int i : v) {
+        PartPlate* pl = plater->get_partplate_list().get_plate(i);
+        if (!pl || !pl->is_slice_result_ready_for_print()) return false;
+    }
+    return true;
+}
+
+StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial, bool todas)
     : DPIDialog(static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY, tx("Mochila de Nerd"), wxDefaultPosition,
                 wxDefaultSize, wxCAPTION | wxCLOSE_BOX | wxRESIZE_BORDER)
     , m_plater(plater)
@@ -139,7 +162,8 @@ StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial)
     m_titulo = new wxStaticText(this, wxID_ANY, tx("Mochila de Nerd - Nova ordem de serviço"));
     m_titulo->SetFont(Label::Head_16);
     topo->Add(m_titulo, 0, wxLEFT | wxRIGHT | wxTOP, borda);
-    std::string resumo = "Placa " + std::to_string(m_placa);
+    m_placas_idx = placas_com_peca(m_plater);
+    std::string resumo = todas ? std::to_string(m_placas_idx.size()) + " placas" : "Placa " + std::to_string(m_placa);
     if (!m_nome_projeto.empty()) resumo += " - " + m_nome_projeto;
     topo->Add(rotulo(this, resumo.c_str()), 0, wxLEFT | wxRIGHT | wxTOP, borda / 3);
     topo->Add(new wxStaticLine(this), 0, wxEXPAND | wxALL, borda / 2);
@@ -187,6 +211,11 @@ StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial)
     botoes->Add(m_cancelar, 0);
     topo->Add(botoes, 0, wxLEFT | wxRIGHT | wxBOTTOM, borda);
 
+    for (size_t k = 0; k < m_placas_idx.size(); ++k) {
+        if (todas || m_placas_idx[k] == m_placa - 1) {
+            m_placas->Check((unsigned) k, true);
+        }
+    }
     (modo_inicial == Agora ? m_r_agora : modo_inicial == Juntar ? m_r_juntar : m_r_nova)->SetValue(true);
     SetSizer(topo);
     atualizar();
@@ -226,13 +255,21 @@ void StudioOrdemDialog::ler_cores_da_placa()
 {
     m_cores.clear();
     PresetBundle* pb = wxGetApp().preset_bundle;
-    PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
-    if (!pb || !plate)
+    if (!pb)
         return;
     const DynamicPrintConfig cfg = pb->full_config();
     const auto* cores = cfg.option<ConfigOptionStrings>("filament_colour");
     const auto* tipos = cfg.option<ConfigOptionStrings>("filament_type");
-    for (int ext : plate->get_extruders(true)) {
+    std::vector<int> exts;
+    for (int idx : placas_com_peca(m_plater)) {
+        PartPlate* pl = m_plater->get_partplate_list().get_plate(idx);
+        if (!pl) continue;
+        for (int e : pl->get_extruders(true)) {
+            if (std::find(exts.begin(), exts.end(), e) == exts.end()) exts.push_back(e);
+        }
+    }
+    std::sort(exts.begin(), exts.end());
+    for (int ext : exts) {
         const size_t i = ext > 0 ? size_t(ext - 1) : 0;
         std::string hexa = cores && i < cores->values.size() ? cores->values[i] : "";
         std::string tipo = tipos && i < tipos->values.size() ? tipos->values[i] : "";
@@ -246,6 +283,7 @@ void StudioOrdemDialog::ler_cores_da_placa()
         t = t.substr(0, 12);
         Cor cor;
         cor.chave  = t + "#" + limpo;
+        cor.tipo_arquivo = t;
         cor.rotulo = "Cor " + std::to_string(ext) + " - " + (t.empty() ? std::string("filamento") : t) + " #" + limpo;
         if (std::none_of(m_cores.begin(), m_cores.end(), [&](const Cor& x) { return x.chave == cor.chave; }))
             m_cores.push_back(cor);
@@ -363,10 +401,21 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
         auto* nome = new wxStaticText(p, wxID_ANY, tx(cor.rotulo), wxDefaultPosition, wxSize(FromDIP(150), -1));
         cor.escolha = new wxChoice(p, wxID_ANY);
         cor.escolha->Append(tx("O do arquivo (qualquer rolo dessa cor)"));
+        cor.escolha->Append(tx("Por tipo e cor (qualquer rolo assim)"));
         cor.escolha->SetSelection(0);
+        cor.escolha->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
         linha->Add(nome, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
         linha->Add(cor.escolha, 1, wxALIGN_CENTER_VERTICAL);
         m_caixa_cores->Add(linha, 0, wxEXPAND | wxTOP, esp);
+        auto* linha2 = new wxBoxSizer(wxHORIZONTAL);
+        cor.tipo = new wxChoice(p, wxID_ANY);
+        cor.corn = new wxChoice(p, wxID_ANY);
+        cor.tipo->SetToolTip(tx("Tipo do filamento"));
+        cor.corn->SetToolTip(tx("Cor do filamento, pelos nomes de cor da conta"));
+        linha2->AddSpacer(FromDIP(156));
+        linha2->Add(cor.tipo, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        linha2->Add(cor.corn, 1, wxALIGN_CENTER_VERTICAL);
+        m_caixa_cores->Add(linha2, 0, wxEXPAND | wxTOP, esp);
     }
     if (m_cores.empty())
         m_caixa_cores->Add(rotulo(p, "As cores vêm do arquivo."), 0, wxTOP, esp);
@@ -380,7 +429,23 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
 
     // 3 Onde imprimir
     c2->Add(passo(p, "3", "ESTE ARQUIVO E ONDE IMPRIME"), 0, wxBOTTOM, FromDIP(6));
-    c2->Add(rotulo(p, ("A placa " + std::to_string(m_placa) + " vira uma mesa; as cópias saem dela.").c_str()), 0, wxBOTTOM, esp);
+    c2->Add(rotulo(p, "Placas deste projeto (cada placa marcada vira uma mesa)"), 0);
+    m_placas = new wxCheckListBox(p, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(90)));
+    for (int idx : m_placas_idx) {
+        PartPlate* pl = m_plater->get_partplate_list().get_plate(idx);
+        const bool pronta = pl && pl->is_slice_result_ready_for_print();
+        m_placas->Append(tx("Placa " + std::to_string(idx + 1) + (pronta ? std::string() : std::string(" - ainda não fatiada"))));
+    }
+    m_placas->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { atualizar(); });
+    c2->Add(m_placas, 0, wxEXPAND | wxTOP | wxBOTTOM, esp);
+    m_fatiar_tudo = new Button(p, tx("Fatiar todas as placas"));
+    m_fatiar_tudo->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+    m_fatiar_tudo->SetToolTip(tx("Fatia o projeto todo e abre esta janela de novo quando terminar."));
+    m_fatiar_tudo->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        EndModal(wxID_CANCEL);
+        if (wxGetApp().mainframe) wxGetApp().mainframe->studio_fatiar_tudo_e_abrir();
+    });
+    c2->Add(m_fatiar_tudo, 0, wxBOTTOM, FromDIP(8));
     c2->Add(rotulo(p, "Onde imprimir"), 0);
     m_onde = new wxChoice(p, wxID_ANY);
     m_onde->Append(tx("Qualquer livre (a primeira do modelo do arquivo)"));
@@ -462,6 +527,10 @@ void StudioOrdemDialog::encher(const std::string& corpo)
     m_ordens     = lista("ordens", "id", "nome");
     m_pedidos    = lista("pedidos", "id", "nome");
     m_tipos_mesa = lista("tipos_de_mesa", "", "");
+    m_tipos_fil.clear();
+    m_cores_nome.clear();
+    for (const Item& t : lista("tipos_de_filamento", "", "")) m_tipos_fil.push_back(t.nome);
+    for (const Item& c : lista("cores", "", "")) m_cores_nome.push_back(c.nome);
     m_imps.clear();
     if (j.contains("impressoras") && j["impressoras"].is_array())
         for (const auto& x : j["impressoras"])
@@ -497,8 +566,21 @@ void StudioOrdemDialog::encher(const std::string& corpo)
     if (!m_grupos.empty()) m_grupo->SetSelection(0);
     for (const Item& t : m_tipos_mesa) m_mesa->Append(tx(t.nome));
     for (const Item& l : m_loops) m_loop->Append(tx("Sim, limpando com: " + l.nome));
-    for (Cor& cor : m_cores)
+    for (Cor& cor : m_cores) {
         for (const Item& f : m_filamentos) cor.escolha->Append(tx(f.nome));
+        cor.tipo->Clear();
+        cor.tipo->Append(tx("Qualquer tipo"));
+        int sel = 0;
+        for (size_t k = 0; k < m_tipos_fil.size(); ++k) {
+            cor.tipo->Append(tx(m_tipos_fil[k]));
+            if (m_tipos_fil[k] == cor.tipo_arquivo) sel = (int) k + 1;
+        }
+        cor.tipo->SetSelection(sel);
+        cor.corn->Clear();
+        cor.corn->Append(tx("Qualquer cor"));
+        for (const std::string& c : m_cores_nome) cor.corn->Append(tx(c));
+        cor.corn->SetSelection(0);
+    }
     m_pedido->Clear();
     for (const Item& p : m_pedidos) m_pedido->Append(tx(p.nome));
     if (!m_pedidos.empty()) m_pedido->SetSelection(0);
@@ -508,6 +590,16 @@ void StudioOrdemDialog::encher(const std::string& corpo)
     m_nova->FitInside();
     atualizar();
     Layout();
+}
+
+std::vector<int> StudioOrdemDialog::placas_marcadas() const
+{
+    std::vector<int> v;
+    if (!m_placas) return v;
+    for (unsigned k = 0; k < m_placas->GetCount() && k < m_placas_idx.size(); ++k) {
+        if (m_placas->IsChecked(k)) v.push_back(m_placas_idx[k]);
+    }
+    return v;
 }
 
 void StudioOrdemDialog::buscar_clientes()
@@ -549,6 +641,19 @@ void StudioOrdemDialog::atualizar()
     m_grupo->Show(m_onde->GetSelection() == 1);
     m_lista->Show(m_onde->GetSelection() == 2);
     m_esfriar->Enable(m_loop->GetSelection() > 0);
+    for (Cor& cor : m_cores) {
+        const bool por_tipo = cor.escolha && cor.escolha->GetSelection() == 1;
+        if (cor.tipo) cor.tipo->Show(por_tipo);
+        if (cor.corn) cor.corn->Show(por_tipo);
+    }
+    bool falta_fatiar = false;
+    for (int idx : m_placas_idx) {
+        PartPlate* pl = m_plater->get_partplate_list().get_plate(idx);
+        if (!pl || !pl->is_slice_result_ready_for_print()) falta_fatiar = true;
+    }
+    if (m_fatiar_tudo) m_fatiar_tudo->Show(falta_fatiar);
+    const std::vector<int> marcadas = placas_marcadas();
+    PartPlate* atual = m_plater->get_partplate_list().get_plate(m_placa - 1);
     const char* dicas[] = {"Cada mesa espera alguém liberar, na Fila ou no celular.",
                            "Entra parada: nada sai até alguém tocar em Liberar no portal.",
                            "A Fila manda cada mesa assim que uma impressora estiver pronta."};
@@ -562,6 +667,19 @@ void StudioOrdemDialog::atualizar()
     } else if (!m_pode) {
         pode  = false;
         aviso = m_erro_opcoes;
+    } else if (m != Nova && !(atual && atual->is_slice_result_ready_for_print())) {
+        pode  = false;
+        aviso = "A placa " + std::to_string(m_placa) + " ainda não está fatiada.";
+    } else if (m == Nova && marcadas.empty()) {
+        pode  = false;
+        aviso = "Marque ao menos uma placa.";
+    } else if (m == Nova && marcadas.size() > 1 && !todas_fatiadas(m_plater)) {
+        pode  = false;
+        aviso = "Com mais de uma placa, o projeto todo precisa estar fatiado: toque em Fatiar todas as placas.";
+    } else if (m == Nova && marcadas.size() == 1 && !(m_plater->get_partplate_list().get_plate(marcadas[0]) &&
+                                                      m_plater->get_partplate_list().get_plate(marcadas[0])->is_slice_result_ready_for_print())) {
+        pode  = false;
+        aviso = "A placa " + std::to_string(marcadas[0] + 1) + " ainda não está fatiada: toque em Fatiar todas as placas.";
     } else if (m == Agora && m_ag_esta->GetValue() && m_ag_imp->GetSelection() < 0) {
         pode  = false;
         aviso = "Escolha a impressora, ou Qualquer livre com a cor.";
@@ -595,7 +713,21 @@ void StudioOrdemDialog::enviar()
         return;
     const Modo m = modo();
     std::vector<std::pair<std::string, std::string>> campos;
-    campos.emplace_back("placa", std::to_string(m_placa));
+    // Nova ordem com várias placas: vai o projeto todo fatiado e o portal tira as desmarcadas (placas_fora)
+    const std::vector<int> marcadas = placas_marcadas();
+    int indice = m_placa - 1;
+    if (m == Nova && marcadas.size() == 1) indice = marcadas[0];
+    const bool varias = (m == Nova && marcadas.size() > 1);
+    if (varias) {
+        std::string fora;
+        for (int idx : m_placas_idx) {
+            if (std::find(marcadas.begin(), marcadas.end(), idx) == marcadas.end())
+                fora += (fora.empty() ? "" : ",") + std::to_string(idx + 1);
+        }
+        campos.emplace_back("placas_fora", "[[" + fora + "]]");
+    } else {
+        campos.emplace_back("placa", std::to_string(indice + 1));
+    }
     if (m == Agora) {
         campos.emplace_back("acao", "agora");
         const int i = m_ag_imp->GetSelection();
@@ -635,8 +767,14 @@ void StudioOrdemDialog::enviar()
         if (m_sem_nivel->GetValue()) campos.emplace_back("sem_nivelamento", "1");
         for (const Cor& cor : m_cores) {
             const int s = cor.escolha ? cor.escolha->GetSelection() : 0;
-            if (s > 0 && s - 1 < (int) m_filamentos.size())
-                campos.emplace_back("cor:" + cor.chave, m_filamentos[s - 1].id);
+            if (s == 1) {
+                const int t = cor.tipo ? cor.tipo->GetSelection() : 0;
+                const int c = cor.corn ? cor.corn->GetSelection() : 0;
+                campos.emplace_back("tipo:" + cor.chave, t > 0 && t - 1 < (int) m_tipos_fil.size() ? m_tipos_fil[t - 1] : "");
+                campos.emplace_back("corn:" + cor.chave, c > 0 && c - 1 < (int) m_cores_nome.size() ? m_cores_nome[c - 1] : "");
+            } else if (s > 1 && s - 2 < (int) m_filamentos.size()) {
+                campos.emplace_back("cor:" + cor.chave, m_filamentos[s - 2].id);
+            }
         }
         const int onde = m_onde->GetSelection();
         if (onde == 1 && m_grupo->GetSelection() >= 0 && m_grupo->GetSelection() < (int) m_grupos.size()) {
@@ -654,8 +792,7 @@ void StudioOrdemDialog::enviar()
     }
 
     // Como no Enviar da Bambu: grava a placa fatiada num .3mf temporário com o G-code dentro.
-    const int indice = m_placa - 1;
-    if (m_plater->send_gcode(indice) < 0) {
+    if (m_plater->send_gcode(varias ? PLATE_ALL_IDX : indice) < 0) {
         MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), _L("Send Failed"), wxOK | wxICON_ERROR);
         dlg.ShowModal();
         return;
