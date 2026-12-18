@@ -678,6 +678,26 @@ public:
             m_ids.push_back(obj->get_dev_id());
             m_lista->Append(tx(nome_da_impressora(obj) + " - " + situacao_da_impressora(obj)));
         }
+        // 1.12.09 (Hugo, 18/12/2026: "tenho várias A1 e não carrega nenhuma"): as do portal também, do mesmo modelo.
+        // Vão pelo portal, como um Imprimir agora naquela impressora (a Farm cuida das cores e da fila dela).
+        {
+            std::vector<MachineObject*> do_portal;
+            if (DeviceManager* dev = wxGetApp().getDeviceManager())
+                for (auto& par : dev->get_my_machine_list())
+                    if (par.second && par.second->studio_do_portal && par.second->studio_e_bambu()) do_portal.push_back(par.second);
+            std::sort(do_portal.begin(), do_portal.end(),
+                      [](MachineObject* a, MachineObject* b) { return nome_da_impressora(a) < nome_da_impressora(b); });
+            for (MachineObject* obj : do_portal) {
+                const bool serve = m_item.modelo_id.empty() || obj->printer_type.empty() || obj->printer_type == m_item.modelo_id;
+                if (!serve) continue;
+                const std::string chave = "PORT:" + obj->get_dev_id();
+                if (chave == preferida || obj->get_dev_id() == preferida) sel = (int) m_ids.size();
+                m_ids.push_back(chave);
+                std::string sit = obj->studio_situacao.empty() ? situacao_da_impressora(obj) : obj->studio_situacao;
+                if (!obj->is_online()) sit = "Desligada";
+                m_lista->Append(tx(nome_da_impressora(obj) + " - " + sit + " - pelo portal"));
+            }
+        }
         // 1.12.09: Anycubic e as outras marcas (o Studio não sabe o modelo delas pelo arquivo: a pessoa confere)
         bool tem_marca = false;
         for (const auto& m : StudioMarcas::impressoras()) {
@@ -692,9 +712,9 @@ public:
             aviso += std::string(aviso.empty() ? "" : "\n") + "Anycubic e outras marcas aparecem todas: confira se o arquivo foi fatiado para a escolhida.";
         if (!aviso.empty()) m_fora->SetLabel(tx(aviso));
         if (m_ids.empty()) {
-            m_lista->Append(tx(m_item.modelo_id.empty() ? "Nenhuma impressora deste computador ligada."
+            m_lista->Append(tx(m_item.modelo_id.empty() ? "Nenhuma impressora ligada (neste computador ou no portal)."
                                                         : "Nenhuma " + StudioMochilaPanel::nome_do_modelo(m_item.modelo_id) +
-                                                              " deste computador ligada."));
+                                                              " ligada (neste computador ou no portal)."));
             m_lista->Disable();
             m_ok->Disable();
         } else {
@@ -716,6 +736,7 @@ public:
     {
         const std::string dev_id = escolhida();
         if (dev_id.rfind("ANYC", 0) == 0 || dev_id.rfind("REDE", 0) == 0) return mandar_marca(dev_id);
+        if (dev_id.rfind("PORT:", 0) == 0) return mandar_pelo_portal(dev_id.substr(5));
         MachineObject* obj = impressora(dev_id);
         if (!obj) return "A impressora não está mais ligada a este computador.";
         if (!obj->is_online()) return nome_da_impressora(obj) + " está desligada ou sem sinal.";
@@ -818,6 +839,42 @@ public:
     }
 
 private:
+    // Impressora do portal (Fábrica): o arquivo da fila sobe ao portal como Imprimir agora naquela impressora. A ordem
+    // avulsa entra no topo da Fila da Farm e a Farm manda quando ela estiver livre, com as cores da AMS dela.
+    std::string mandar_pelo_portal(const std::string& serie)
+    {
+        MachineObject* obj = impressora(serie);
+        const std::string nome_imp = obj ? nome_da_impressora(obj) : serie;
+        boost::system::error_code ec;
+        if (!fs::exists(m_item.arquivo, ec)) return "O arquivo desta placa não está mais na pasta da fila.";
+        auto itens = StudioMochilaPanel::ler();
+        for (auto& x : itens)
+            if (x.id == m_item.id) {
+                x.situacao        = "mandando";
+                x.erro.clear();
+                x.terminou_em.clear();
+                x.impressora_id   = "PORT:" + serie;
+                x.impressora_nome = nome_imp;
+                x.mandado_em      = agora_na_tela();
+            }
+        StudioMochilaPanel::gravar(itens);
+        vistos_imprimindo().erase(m_item.id);
+        std::vector<std::pair<std::string, std::string>> campos;
+        campos.emplace_back("placa", std::to_string(std::max(1, m_item.placa)));
+        campos.emplace_back("acao", "agora");
+        campos.emplace_back("alvo", "estas");
+        campos.emplace_back("impressora", serie);
+        campos.emplace_back("copias", "1");
+        const std::string id = m_item.id;
+        std::string arquivo = m_item.nome.empty() ? std::string("placa") : m_item.nome;
+        for (char& c : arquivo)
+            if (c == '/' || c == '\\' || c == ':') c = '-';
+        wxGetApp().studio_mandar_ordem(m_item.arquivo, arquivo + ".3mf", campos, [id](bool ok, std::string msg) {
+            StudioMochilaPanel::marcar(id, ok ? "enviada" : "erro", ok ? "" : msg);
+        });
+        return "";
+    }
+
     // Anycubic e as outras marcas: o G-code da placa sai do arquivo da fila e vai pela nuvem ou pela rede, num fio à parte.
     std::string mandar_marca(const std::string& chave)
     {
@@ -859,14 +916,17 @@ private:
         m_cores->Clear(true);
         m_escolhas.clear();
         const std::string chave = escolhida();
-        const bool marca = chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
+        const bool portal = chave.rfind("PORT:", 0) == 0;
+        const bool marca = portal || chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
         m_nivelar->Show(!marca);
         m_timelapse->Show(!marca);
         m_fluxo->Show(!marca);
         if (marca) {
             m_bandejas.clear();
             m_titulo_cores->SetLabel(tx("Cores do arquivo"));
-            auto* t = new wxStaticText(this, wxID_ANY, tx(chave.rfind("ANYC", 0) == 0
+            auto* t = new wxStaticText(this, wxID_ANY, tx(portal ? "Vai pelo portal, como Imprimir agora nesta impressora: entra no topo "
+                                                                   "da Fila da Farm e usa as cores da AMS dela."
+                                                          : chave.rfind("ANYC", 0) == 0
                                                               ? "Cada cor vai para o slot da ACE de mesmo material e cor mais perto."
                                                               : "Vai o filamento que está na impressora."));
             t->Wrap(FromDIP(320));
