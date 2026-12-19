@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <wx/choice.h>
+#include <wx/spinctrl.h>
 #include <wx/image.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
@@ -24,6 +25,7 @@
 #include "DeviceCore/DevManager.h"
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "StudioMarcas.hpp"
+#include "StudioHoras.hpp"
 #include "StudioMochilaPanel.hpp"
 #include "StudioOrdemDialog.hpp"
 #include "Widgets/Button.hpp"
@@ -117,10 +119,13 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
     nome->SetFont(Label::Head_16);
     dir->Add(nome, 0, wxBOTTOM, FromDIP(8));
     std::string tempo;
-    if (placa && placa->get_slice_result())
+    if (placa && placa->get_slice_result()) {
+        m_tempo_s = (int) placa->get_slice_result()->print_statistics.modes[0].time;
         tempo = short_time(get_time_dhms(placa->get_slice_result()->print_statistics.modes[0].time));
+    }
+    m_gramas = plater->get_partplate_list().get_current_fff_print().print_statistics().total_weight;
     char peso[64];
-    snprintf(peso, sizeof(peso), "%.2f g", plater->get_partplate_list().get_current_fff_print().print_statistics().total_weight);
+    snprintf(peso, sizeof(peso), "%.2f g", m_gramas);
     auto* resumo = new wxStaticText(this, wxID_ANY, tx("Tempo: " + tempo + "     Filamento: " + peso));
     resumo->SetForegroundColour(CINZA);
     dir->Add(resumo, 0, wxBOTTOM, FromDIP(14));
@@ -148,7 +153,31 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
     dir->Add(r_como, 0, wxBOTTOM, FromDIP(4));
     m_como = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_como->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
-    dir->Add(m_como, 0, wxEXPAND);
+    dir->Add(m_como, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
+
+    // Quantidade e como dividir
+    auto* r_qtd = new wxStaticText(this, wxID_ANY, tx("Quantidade"));
+    r_qtd->SetFont(r_qtd->GetFont().Bold());
+    dir->Add(r_qtd, 0, wxBOTTOM, FromDIP(4));
+    auto* l_qtd = new wxBoxSizer(wxHORIZONTAL);
+    m_qtd = new wxSpinCtrl(this, wxID_ANY, "1", wxDefaultPosition, wxSize(FromDIP(90), -1), wxSP_ARROW_KEYS, 1, 200, 1);
+    m_qtd->SetFont(m_qtd->GetFont().Bold().Scaled(1.2f));
+    l_qtd->Add(m_qtd, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
+    m_total = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    m_total->SetForegroundColour(CINZA);
+    l_qtd->Add(m_total, 1, wxALIGN_CENTER_VERTICAL);
+    dir->Add(l_qtd, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
+    m_r_dividir = new wxStaticText(this, wxID_ANY, tx("Dividir entre"));
+    m_r_dividir->SetForegroundColour(CINZA);
+    dir->Add(m_r_dividir, 0, wxBOTTOM, FromDIP(4));
+    m_dividir = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_dividir->Append(tx("As impressoras livres (mais rápido)"));
+    m_dividir->Append(tx("Uma impressora, uma depois da outra"));
+    m_dividir->SetSelection(0);
+    dir->Add(m_dividir, 0, wxEXPAND);
+    m_qtd->Bind(wxEVT_SPINCTRL, [this](wxCommandEvent&) { atualizar(); });
+    m_qtd->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { atualizar(); });
+    m_dividir->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     topo->Add(dir, 1, wxEXPAND);
     raiz->Add(topo, 0, wxEXPAND | wxALL, b);
 
@@ -215,16 +244,18 @@ void StudioImprimirDialog::montar_local()
     if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
         std::vector<MachineObject*> v;
         for (auto& par : dev->get_my_machine_list())
-            if (par.second && !par.second->studio_do_portal) v.push_back(par.second);
+            if (par.second && !par.second->studio_do_portal && !StudioHoras::oculta(par.second->get_dev_id())) v.push_back(par.second);
         std::sort(v.begin(), v.end(), [](MachineObject* a, MachineObject* b) { return a->get_dev_name() < b->get_dev_name(); });
         for (MachineObject* obj : v) {
             std::string sit = !obj->is_online() ? "desligada" : obj->is_in_printing() ? "imprimindo" : "livre";
             const std::string n = obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name();
-            m_imps_local.push_back({obj->get_dev_id(), n + " - Bambu Lab - " + sit, sit, sit == "livre"});
+            m_imps_local.push_back({obj->get_dev_id(), n + " - Bambu Lab" + (obj->studio_tambem_no_portal ? " (também no portal)" : "") +
+                                                       " - " + sit, sit, sit == "livre"});
         }
     }
     for (const auto& m : StudioMarcas::impressoras())
-        m_imps_local.push_back({m.chave, m.nome + " - " + m.marca + " - " + m.situacao, m.situacao, m.situacao == "livre"});
+        if (!StudioHoras::oculta(m.chave))
+            m_imps_local.push_back({m.chave, m.nome + " - " + m.marca + " - " + m.situacao, m.situacao, m.situacao == "livre"});
 }
 
 void StudioImprimirDialog::encher_portal(const std::string& corpo)
@@ -242,6 +273,7 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
             if (!x.is_object()) continue;
             const std::string sit = situacao_do_portal(texto_de(x, "estado"), x.value("online", false));
             const std::string modelo = texto_de(x, "modelo");
+            if (StudioHoras::oculta(texto_de(x, "chave"))) continue;
             m_imps_portal.push_back({texto_de(x, "chave"),
                                      texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")") + " - " + sit, sit,
                                      sit == "livre"});
@@ -279,7 +311,7 @@ void StudioImprimirDialog::encher()
             m_imp->Append(tx("Nenhuma impressora deste computador ligada."));
         else
             for (const Imp& i : m_imps_local) m_imp->Append(tx(i.nome));
-        m_como->Append(tx("Mandar agora (escolhe as cores no passo seguinte)"));
+        m_como->Append(tx("Mandar agora"));
         m_como->Append(tx("Pôr na fila deste computador"));
     }
     m_imp->SetSelection(0);
@@ -310,8 +342,42 @@ void StudioImprimirDialog::atualizar()
             pode  = false;
             aviso = "Ligue uma conta ou impressora em Mochila de Nerd 3D > Conexões.";
         }
-        dica = como == 0 ? "Manda o arquivo já fatiado direto para a impressora; no passo seguinte você liga cada cor a um slot."
+        dica = como == 0 ? "Manda o arquivo já fatiado direto para a impressora, sem outra janela: cada cor vai para o slot da AMS de "
+                           "mesmo material e cor mais perto (dá para mandar de novo pela fila, escolhendo os slots)."
                          : "Guarda a placa fatiada neste computador para mandar depois, pela aba Mochila de Nerd 3D.";
+    }
+    // Quantidade: o total e o "dividir entre" (só faz sentido com mais de uma e mandando agora)
+    const int qtd = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
+    const bool agora = m_portal ? (como == 0 || como == 1) : como == 0;
+    const bool mostra_dividir = qtd > 1 && agora && !(m_portal && como == 1);
+    m_r_dividir->Show(mostra_dividir);
+    m_dividir->Show(mostra_dividir);
+    m_qtd->Enable(!(m_portal && (como == 2 || como == 3)));
+    if (m_portal && (como == 2 || como == 3))
+        m_total->SetLabel(tx("As cópias se escolhem na janela da ordem."));
+    else {
+        std::string t = std::to_string(qtd) + (qtd == 1 ? " peça" : " peças");
+        if (m_tempo_s > 0) t += " - " + short_time(get_time_dhms(float(m_tempo_s) * qtd)) + " no total";
+        if (m_gramas > 0) {
+            char g[48];
+            snprintf(g, sizeof(g), " - %.0f g", m_gramas * qtd);
+            t += g;
+        }
+        if (qtd > 1) t += "\nVão juntas, num grupo só na fila";
+        m_total->SetLabel(tx(t));
+    }
+    if (qtd > 1 && agora) {
+        const bool livres = !mostra_dividir || m_dividir->GetSelection() == 0;
+        if (m_portal)
+            dica = livres ? "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(qtd) + " mesas: a Farm divide entre as "
+                            "impressoras livres com a cor e confere a mesa limpa antes de cada uma."
+                          : "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(qtd) + " mesas, todas nesta impressora, "
+                            "uma depois da outra (a Farm espera a mesa limpa entre elas).";
+        else
+            dica = livres ? "A primeira vai para a impressora escolhida e as outras para as livres do mesmo modelo deste computador; "
+                            "o que sobrar fica na fila, agrupado."
+                          : "A primeira vai para a impressora escolhida; as outras ficam na fila, agrupadas, e você manda a próxima "
+                            "quando ela terminar e a peça sair da mesa.";
     }
     m_dica->SetLabel(tx(dica));
     m_dica->Wrap(FromDIP(660));
@@ -327,6 +393,8 @@ void StudioImprimirDialog::confirmar()
 {
     const int como = m_como->GetSelection();
     const int i    = m_imp->GetSelection();
+    const int qtd  = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
+    const bool dividir = qtd > 1 && m_dividir->IsShown() && m_dividir->GetSelection() == 0;
     Plater* plater = m_plater;
     if (m_portal && (como == 2 || como == 3)) {
         EndModal(wxID_OK);
@@ -339,42 +407,41 @@ void StudioImprimirDialog::confirmar()
         std::string chave;
         if (como == 0 && i >= 0 && i < (int) m_imps_local.size()) chave = m_imps_local[i].chave;
         EndModal(wxID_OK);
-        wxGetApp().CallAfter([plater, como, chave]() {
+        wxGetApp().CallAfter([plater, como, chave, qtd, dividir]() {
+            std::vector<std::string> ids;
+            std::string id;
             if (como == 1) {
-                StudioMochilaPanel::por_na_fila(plater);
+                StudioMochilaPanel::por_na_fila(plater, nullptr, qtd);
                 return;
             }
-            std::string id;
-            if (StudioMochilaPanel::por_na_fila(plater, &id) && !id.empty())
-                StudioMochilaPanel::mandar_agora(id, chave);
+            // 1.12.10: manda direto, sem a segunda janela (as cores vão para a AMS mais parecida)
+            if (!StudioMochilaPanel::por_na_fila(plater, &id, qtd, &ids) || ids.empty()) return;
+            const std::string r = StudioMochilaPanel::mandar_varias_aqui(ids, chave, dividir);
+            if (!r.empty()) {
+                MessageDialog dlg(wxGetApp().mainframe, tx(r), tx("Imprimir como Mochileiro"), wxOK | wxICON_INFORMATION);
+                dlg.ShowModal();
+            }
         });
         return;
     }
-    // Portal: Imprimir agora (nesta ou na primeira livre). Como no Enviar da Bambu: a placa vai num .3mf com o G-code.
-    std::vector<std::pair<std::string, std::string>> campos;
-    campos.emplace_back("placa", std::to_string(m_placa));
-    campos.emplace_back("acao", "agora");
-    if (como == 0 && i >= 0 && i < (int) m_imps_portal.size()) {
-        campos.emplace_back("alvo", "estas");
-        campos.emplace_back("impressora", m_imps_portal[i].chave);
-    } else {
-        campos.emplace_back("alvo", "qualquer");
+    // Portal: Imprimir agora (nesta ou na primeira livre), com as cópias numa ordem só. A placa entra também na fila
+    // deste computador, agrupada, para acompanhar cada mesa da Farm (1.12.10).
+    std::string alvo = "qualquer", serie;
+    if (como == 0 && i >= 0 && i < (int) m_imps_portal.size() && !dividir) {
+        alvo  = "estas";
+        serie = m_imps_portal[i].chave;
     }
-    campos.emplace_back("copias", "1");
-    if (m_plater->send_gcode(m_placa - 1) < 0) {
-        MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), _L("Send Failed"), wxOK | wxICON_ERROR);
-        dlg.ShowModal();
-        return;
-    }
-    PrintPrepareData dados;
-    m_plater->get_print_job_data(&dados);
+    std::vector<std::string> ids;
+    std::string id;
+    if (!StudioMochilaPanel::por_na_fila(plater, &id, qtd, &ids) || ids.empty()) return;
     m_enviando = true;
     m_ok->SetLabel(tx("Mandando..."));
     atualizar();
     wxWeakRef<StudioImprimirDialog> eu(this);
-    wxGetApp().studio_mandar_ordem(dados._3mf_path.string(), m_projeto + ".3mf", campos, [eu](bool ok, std::string msg) {
+    StudioMochilaPanel::mandar_ao_portal(ids, alvo, serie, [eu](bool ok, std::string msg) {
         wxWindow* pai = eu ? static_cast<wxWindow*>(eu.get()) : static_cast<wxWindow*>(wxGetApp().mainframe);
-        MessageDialog dlg(pai, tx(msg), tx("Imprimir como Mochileiro"), wxOK | (ok ? wxICON_INFORMATION : wxICON_ERROR));
+        MessageDialog dlg(pai, tx(msg + (ok ? "\n\nAcompanhe cada peça na aba Mochila de Nerd 3D > Fila deste computador." : "")),
+                          tx("Imprimir como Mochileiro"), wxOK | (ok ? wxICON_INFORMATION : wxICON_ERROR));
         dlg.ShowModal();
         if (!eu) return;
         eu->m_enviando = false;

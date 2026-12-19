@@ -21,6 +21,21 @@ std::string fonte(const std::string& dev_id);
 // Pede a conta em segundo plano quando a última tem mais de 6 h. Pode ser chamada a toda hora.
 void pedir(const std::string& dev_id);
 
+// 1.12.10 (Hugo, 19/12/2026: "não deixe nada de fora"): as marcas que não passam um contador (Creality de fábrica,
+// Flashforge, Elegoo, Anycubic) têm as horas contadas pelo próprio Studio, num arquivo à parte
+// (studio_horas_contadas.json): enquanto vê a impressora imprimindo, ou pelo tempo previsto do arquivo quando a marca não
+// diz a situação. Começa no dia em que a impressora foi ligada ao Studio.
+void somar(const std::string& chave, double segundos, int impressoes = 1);
+// "12 h impressas - 9 impressões" das horas contadas pelo Studio, ou vazio.
+std::string contadas(const std::string& chave);
+// Chamada a cada leitura de uma impressora sem contador: conta o tempo entre começar e parar de imprimir.
+void viu(const std::string& chave, bool imprimindo);
+
+// 1.12.10: a caixa "Mostrar" do Ver impressoras. A escondida sai da aba Dispositivo, do Imprimir placa e das listas de
+// envio; continua no Ver impressoras para voltar. Guardado em studio_ocultas.json, só neste computador.
+bool oculta(const std::string& chave);
+void ocultar(const std::string& chave, bool esconder);
+
 } // namespace StudioHoras
 
 }} // namespace Slic3r::GUI

@@ -865,10 +865,38 @@ void GUI_App::studio_mandar_ordem(const std::string& caminho_3mf, const std::str
                                   const std::vector<std::pair<std::string, std::string>>& campos,
                                   std::function<void(bool, std::string)> fim)
 {
+    studio_mandar_ordem_com_corpo(caminho_3mf, nome_arquivo, campos,
+                                  [fim](bool ok, std::string msg, std::string) { fim(ok, msg); });
+}
+
+// 1.12.10: a ordem devolve também o lote e as mesas (tarefas), para a fila deste computador acompanhar cada peça.
+void GUI_App::studio_situacao_da_farm(const std::string& lote, const std::string& tarefas,
+                                      std::function<void(bool, std::string)> fim)
+{
     auto nuvem = nuvem_da_ordem();
     const std::string token = nuvem ? nuvem->get_access_token() : "";
     if (!nuvem || token.empty()) {
-        fim(false, "Entre com a conta dos Mochileiros para mandar pela Mochila de Nerd.");
+        fim(false, "");
+        return;
+    }
+    Http::get(nuvem->get_cloud_service_host() + "/api/v1/farm/situacao?lote=" + Http::url_encode(lote) +
+              "&tarefas=" + Http::url_encode(tarefas))
+        .header("Authorization", "Bearer " + token)
+        .timeout_connect(8)
+        .timeout_max(20)
+        .on_complete([this, fim](std::string body, unsigned) { CallAfter([fim, body]() { fim(true, body); }); })
+        .on_error([this, fim](std::string, std::string, unsigned) { CallAfter([fim]() { fim(false, ""); }); })
+        .perform();
+}
+
+void GUI_App::studio_mandar_ordem_com_corpo(const std::string& caminho_3mf, const std::string& nome_arquivo,
+                                            const std::vector<std::pair<std::string, std::string>>& campos,
+                                            std::function<void(bool, std::string, std::string)> fim)
+{
+    auto nuvem = nuvem_da_ordem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        fim(false, "Entre com a conta dos Mochileiros para mandar pela Mochila de Nerd.", "");
         return;
     }
     auto http = Http::post(nuvem->get_cloud_service_host() + "/api/v1/farm/ordem");
@@ -886,13 +914,13 @@ void GUI_App::studio_mandar_ordem(const std::string& caminho_3mf, const std::str
                 if (msg.empty()) msg = texto_de(j, "message");
                 if (msg.empty()) msg = ok ? "Na Fila da Farm." : "O portal não aceitou.";
             } catch (...) {}
-            CallAfter([fim, ok, msg]() { fim(ok, msg); });
+            CallAfter([fim, ok, msg, body]() { fim(ok, msg, body); });
         })
         .on_error([this, fim](std::string body, std::string, unsigned status) {
             std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros."
                                             : (status == 0 ? "Sem conexão com o portal agora." : "O portal não aceitou o envio.");
             try { const std::string t = texto_de(json::parse(body), "texto"); if (!t.empty()) msg = t; } catch (...) {}
-            CallAfter([fim, msg]() { fim(false, msg); });
+            CallAfter([fim, msg]() { fim(false, msg, ""); });
         })
         .perform();
 }

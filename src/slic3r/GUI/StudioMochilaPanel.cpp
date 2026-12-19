@@ -206,6 +206,18 @@ std::vector<MachineObject*> impressoras_deste_computador()
     DeviceManager* dev = wxGetApp().getDeviceManager();
     if (!dev) return v;
     for (auto& par : dev->get_my_machine_list())
+        if (par.second && !par.second->studio_do_portal && !StudioHoras::oculta(par.second->get_dev_id())) v.push_back(par.second);
+    std::sort(v.begin(), v.end(), [](MachineObject* a, MachineObject* b) { return nome_da_impressora(a) < nome_da_impressora(b); });
+    return v;
+}
+
+// 1.12.10: todas as deste computador, com as escondidas (o Ver impressoras mostra todas, com a caixa Mostrar)
+std::vector<MachineObject*> impressoras_da_conta()
+{
+    std::vector<MachineObject*> v;
+    DeviceManager* dev = wxGetApp().getDeviceManager();
+    if (!dev) return v;
+    for (auto& par : dev->get_my_machine_list())
         if (par.second && !par.second->studio_do_portal) v.push_back(par.second);
     std::sort(v.begin(), v.end(), [](MachineObject* a, MachineObject* b) { return nome_da_impressora(a) < nome_da_impressora(b); });
     return v;
@@ -318,6 +330,12 @@ std::vector<StudioMochilaPanel::Item> StudioMochilaPanel::ler()
             it.situacao        = texto(x, "situacao");
             it.erro            = texto(x, "erro");
             it.terminou_em     = texto(x, "terminou_em");
+            it.grupo           = texto(x, "grupo");
+            it.lote_portal     = x.value("lote_portal", 0);
+            it.tarefa_portal   = x.value("tarefa_portal", 0);
+            it.farm_estado     = texto(x, "farm_estado");
+            it.farm_msg        = texto(x, "farm_msg");
+            it.farm_pct        = x.value("farm_pct", 0);
             // Fila antiga (1.12.06/07): mandado_em sem situação = foi aberta no Studio
             if (it.situacao.empty() && !it.mandado_em.empty()) it.situacao = "terminou";
             if (x.contains("filamentos") && x["filamentos"].is_array())
@@ -348,7 +366,9 @@ void StudioMochilaPanel::gravar(const std::vector<Item>& itens)
                      {"modelo_id", it.modelo_id}, {"bico", it.bico}, {"mesa", it.mesa}, {"tempo_s", it.tempo_s},
                      {"gramas", it.gramas}, {"filamentos", fs_}, {"impressora_id", it.impressora_id},
                      {"impressora_nome", it.impressora_nome}, {"situacao", it.situacao}, {"erro", it.erro},
-                     {"terminou_em", it.terminou_em}});
+                     {"terminou_em", it.terminou_em}, {"grupo", it.grupo}, {"lote_portal", it.lote_portal},
+                     {"tarefa_portal", it.tarefa_portal}, {"farm_estado", it.farm_estado}, {"farm_msg", it.farm_msg},
+                     {"farm_pct", it.farm_pct}});
     }
     try {
         const fs::path destino = fs::path(pasta()) / "fila.json";
@@ -426,8 +446,9 @@ void StudioMochilaPanel::ler_do_arquivo(Item& it)
     close_zip_reader(&z);
 }
 
-bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo)
+bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo, int quantidade, std::vector<std::string>* ids)
 {
+    quantidade = std::max(1, std::min(quantidade, 200));
     if (!plater) return false;
     const int indice = plater->get_partplate_list().get_curr_plate_index();
     if (plater->send_gcode(indice) < 0) {
@@ -472,7 +493,14 @@ bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo)
     ler_do_arquivo(it);
 
     auto itens = ler();
-    itens.push_back(it);
+    // As cópias usam o mesmo arquivo; o arquivo só sai da pasta quando a última cópia sai da fila.
+    if (quantidade > 1) it.grupo = id;
+    for (int k = 1; k <= quantidade; ++k) {
+        Item c = it;
+        if (k > 1) c.id = id + "-" + std::to_string(k);
+        itens.push_back(c);
+        if (ids) ids->push_back(c.id);
+    }
     gravar(itens);
     avisar();
     if (id_novo) {
@@ -484,7 +512,8 @@ bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo)
     for (const auto& x : itens)
         if (x.situacao.empty()) ++esperando;
     MessageDialog dlg(wxGetApp().mainframe,
-                      tx("A placa " + std::to_string(indice + 1) + " de " + projeto + " entrou na fila deste computador. " +
+                      tx((quantidade > 1 ? std::to_string(quantidade) + " cópias da placa " : "A placa ") + std::to_string(indice + 1) +
+                         " de " + projeto + (quantidade > 1 ? " entraram" : " entrou") + " na fila deste computador. " +
                          "Agora são " + std::to_string(esperando) + " na fila.\n\nPara mandar, abra a aba Mochila de Nerd 3D."),
                       tx("Fila deste computador"), wxOK | wxICON_INFORMATION);
     dlg.ShowModal();
@@ -692,14 +721,16 @@ public:
             std::vector<MachineObject*> do_portal;
             if (DeviceManager* dev = wxGetApp().getDeviceManager())
                 for (auto& par : dev->get_my_machine_list())
-                    if (par.second && par.second->studio_do_portal && par.second->studio_e_bambu()) do_portal.push_back(par.second);
+                    if (par.second && (par.second->studio_do_portal || par.second->studio_tambem_no_portal) &&
+                        par.second->studio_e_bambu() && !StudioHoras::oculta(par.second->get_dev_id()))
+                        do_portal.push_back(par.second);
             std::sort(do_portal.begin(), do_portal.end(),
                       [](MachineObject* a, MachineObject* b) { return nome_da_impressora(a) < nome_da_impressora(b); });
             for (MachineObject* obj : do_portal) {
                 const bool serve = m_item.modelo_id.empty() || obj->printer_type.empty() || obj->printer_type == m_item.modelo_id;
                 if (!serve) continue;
                 const std::string chave = "PORT:" + obj->get_dev_id();
-                if (chave == preferida || obj->get_dev_id() == preferida) sel = (int) m_ids.size();
+                if (chave == preferida || (obj->studio_do_portal && obj->get_dev_id() == preferida)) sel = (int) m_ids.size();
                 m_ids.push_back(chave);
                 std::string sit = obj->studio_situacao.empty() ? situacao_da_impressora(obj) : obj->studio_situacao;
                 if (!obj->is_online()) sit = "Desligada";
@@ -709,6 +740,7 @@ public:
         // 1.12.09: Anycubic e as outras marcas (o Studio não sabe o modelo delas pelo arquivo: a pessoa confere)
         bool tem_marca = false;
         for (const auto& m : StudioMarcas::impressoras()) {
+            if (StudioHoras::oculta(m.chave)) continue;
             if (m.chave == preferida) sel = (int) m_ids.size();
             m_ids.push_back(m.chave);
             m_lista->Append(tx(m.nome + " - " + m.marca + " - " + situacao_da_marca(m)));
@@ -851,34 +883,10 @@ private:
     // avulsa entra no topo da Fila da Farm e a Farm manda quando ela estiver livre, com as cores da AMS dela.
     std::string mandar_pelo_portal(const std::string& serie)
     {
-        MachineObject* obj = impressora(serie);
-        const std::string nome_imp = obj ? nome_da_impressora(obj) : serie;
         boost::system::error_code ec;
         if (!fs::exists(m_item.arquivo, ec)) return "O arquivo desta placa não está mais na pasta da fila.";
-        auto itens = StudioMochilaPanel::ler();
-        for (auto& x : itens)
-            if (x.id == m_item.id) {
-                x.situacao        = "mandando";
-                x.erro.clear();
-                x.terminou_em.clear();
-                x.impressora_id   = "PORT:" + serie;
-                x.impressora_nome = nome_imp;
-                x.mandado_em      = agora_na_tela();
-            }
-        StudioMochilaPanel::gravar(itens);
-        vistos_imprimindo().erase(m_item.id);
-        std::vector<std::pair<std::string, std::string>> campos;
-        campos.emplace_back("placa", std::to_string(std::max(1, m_item.placa)));
-        campos.emplace_back("acao", "agora");
-        campos.emplace_back("alvo", "estas");
-        campos.emplace_back("impressora", serie);
-        campos.emplace_back("copias", "1");
-        const std::string id = m_item.id;
-        std::string arquivo = m_item.nome.empty() ? std::string("placa") : m_item.nome;
-        for (char& c : arquivo)
-            if (c == '/' || c == '\\' || c == ':') c = '-';
-        wxGetApp().studio_mandar_ordem(m_item.arquivo, arquivo + ".3mf", campos, [id](bool ok, std::string msg) {
-            StudioMochilaPanel::marcar(id, ok ? "enviada" : "erro", ok ? "" : msg);
+        StudioMochilaPanel::mandar_ao_portal({m_item.id}, "estas", serie, [](bool ok, std::string msg) {
+            if (!ok) MessageDialog(wxGetApp().mainframe, tx(msg), tx("Fila deste computador"), wxOK | wxICON_ERROR).ShowModal();
         });
         return "";
     }
@@ -910,10 +918,12 @@ private:
         StudioMochilaPanel::gravar(itens);
         vistos_imprimindo().erase(m_item.id);
         const std::string id = m_item.id, arquivo = m_item.arquivo, nome = m_item.nome;
-        const int placa = m_item.placa;
+        const int placa = m_item.placa, tempo = m_item.tempo_s;
         std::thread([=]() {
             std::string texto;
             const bool ok = StudioMarcas::mandar(chave, arquivo, placa, nome, texto);
+            // 1.12.10: a marca que não diz a situação conta as horas pelo tempo previsto do arquivo
+            if (ok && !ao_vivo) StudioHoras::somar(chave, tempo, 1);
             wxGetApp().CallAfter([=]() { StudioMochilaPanel::marcar(id, ok ? (ao_vivo ? "imprimindo" : "enviada") : "erro", ok ? "" : texto); });
         }).detach();
         return "";
@@ -1067,7 +1077,9 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
 
     m_vigia = new wxTimer(this);
     Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-        bool precisa = IsShownOnScreen() || (m_aviso_livre && m_aviso_livre->GetValue());
+        // 1.12.10: de minuto em minuto mesmo com a aba fechada, para contar as horas das marcas sem contador
+        static int voltas = 0;
+        bool precisa = IsShownOnScreen() || (m_aviso_livre && m_aviso_livre->GetValue()) || (++voltas % 6 == 0);
         for (const auto& it : m_itens)
             if (eh_marca(it.impressora_id) && (it.situacao == "imprimindo" || it.situacao == "mandando")) precisa = true;
         if (precisa) StudioMarcas::atualizar_em_segundo_plano();
@@ -1277,7 +1289,7 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
 
 namespace {
 
-struct LinhaImp { std::string nome, modelo, situacao, horas; };
+struct LinhaImp { std::string nome, modelo, situacao, horas, chave; };
 
 struct Conexao {
     std::string sigla;
@@ -1309,14 +1321,20 @@ void ver_impressoras(wxWindow* pai, const Conexao& c)
 {
     wxDialog dlg(pai, wxID_ANY, tx("Impressoras - " + c.nome), wxDefaultPosition, wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
     auto* raiz = new wxBoxSizer(wxVERTICAL);
-    auto* lista = new wxListCtrl(&dlg, wxID_ANY, wxDefaultPosition, wxSize(dlg.FromDIP(760), dlg.FromDIP(420)), wxLC_REPORT | wxLC_SINGLE_SEL);
-    lista->InsertColumn(0, tx("Impressora"), wxLIST_FORMAT_LEFT, dlg.FromDIP(300));
+    auto* lista = new wxListCtrl(&dlg, wxID_ANY, wxDefaultPosition, wxSize(dlg.FromDIP(820), dlg.FromDIP(420)), wxLC_REPORT | wxLC_SINGLE_SEL);
+    // 1.12.10 (Hugo, 18/12/2026): a caixa "Mostrar" de cada impressora. Desmarcada, ela sai da aba Dispositivo, do Imprimir
+    // placa e das listas de envio deste computador; continua aqui para voltar.
+    lista->EnableCheckBoxes(true);
+    lista->InsertColumn(0, tx("Mostrar / Impressora"), wxLIST_FORMAT_LEFT, dlg.FromDIP(330));
     lista->InsertColumn(1, tx("Modelo"), wxLIST_FORMAT_LEFT, dlg.FromDIP(150));
     lista->InsertColumn(2, tx("Situação"), wxLIST_FORMAT_LEFT, dlg.FromDIP(130));
     lista->InsertColumn(3, tx("Horas impressas"), wxLIST_FORMAT_LEFT, dlg.FromDIP(170));
     long n = 0;
+    std::vector<std::string> chaves;
     for (const auto& i : c.imps) {
         lista->InsertItem(n, tx(i.nome));
+        lista->CheckItem(n, !StudioHoras::oculta(i.chave));
+        chaves.push_back(i.chave);
         lista->SetItem(n, 1, tx(i.modelo));
         lista->SetItem(n, 2, tx(i.situacao));
         lista->SetItem(n, 3, tx(i.horas));
@@ -1336,13 +1354,26 @@ void ver_impressoras(wxWindow* pai, const Conexao& c)
         auto* v = new wxStaticText(&dlg, wxID_ANY, tx(c.qtd.empty() ? "Nenhuma impressora nesta conexão." : c.qtd));
         raiz->Add(v, 0, wxLEFT | wxRIGHT | wxBOTTOM, dlg.FromDIP(14));
     }
+    auto marcar = [chaves](wxListEvent& e, bool mostrar) {
+        const long k = e.GetIndex();
+        if (k >= 0 && k < (long) chaves.size()) StudioHoras::ocultar(chaves[k], !mostrar);
+    };
+    lista->Bind(wxEVT_LIST_ITEM_CHECKED, [marcar](wxListEvent& e) { marcar(e, true); });
+    lista->Bind(wxEVT_LIST_ITEM_UNCHECKED, [marcar](wxListEvent& e) { marcar(e, false); });
     raiz->Add(lista, 1, wxEXPAND | wxLEFT | wxRIGHT, dlg.FromDIP(14));
+    auto* dica = new wxStaticText(&dlg, wxID_ANY, tx("Desmarque Mostrar para esconder uma impressora que você não usa: ela sai da aba Dispositivo, "
+                                                      "do Imprimir placa e das listas de envio deste computador."));
+    dica->SetForegroundColour(CINZA);
+    dica->Wrap(dlg.FromDIP(800));
+    raiz->Add(dica, 0, wxLEFT | wxRIGHT | wxTOP, dlg.FromDIP(14));
     raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxALL, dlg.FromDIP(14));
     auto* fechar = new wxButton(&dlg, wxID_OK, tx("Fechar"));
     raiz->Add(fechar, 0, wxLEFT | wxBOTTOM, dlg.FromDIP(14));
     dlg.SetSizerAndFit(raiz);
     dlg.CentreOnParent();
     dlg.ShowModal();
+    // A lista do Dispositivo relê quem está escondida na próxima vez que abrir
+    StudioMochilaPanel::avisar();
 }
 
 } // namespace
@@ -1532,10 +1563,13 @@ void StudioMochilaPanel::encher_contas()
         if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
             for (auto& par : dev->get_my_machine_list()) {
                 MachineObject* obj = par.second;
-                if (!obj || !obj->studio_do_portal) continue;
+                // 1.12.10: as da conta Bambu que também estão na Farm contam aqui e na conexão da Bambu
+                if (!obj || !(obj->studio_do_portal || obj->studio_tambem_no_portal)) continue;
                 std::string sit = !obj->is_online() ? "Desligada" : obj->studio_situacao.empty() ? situacao_da_impressora(obj) : obj->studio_situacao;
+                if (obj->studio_tambem_no_portal) sit += " (também na conta Bambu)";
                 StudioHoras::pedir(obj->get_dev_id());
-                c.imps.push_back({nome_da_impressora(obj), into_u8(obj->get_printer_type_display_str()), sit, StudioHoras::texto(obj->get_dev_id())});
+                c.imps.push_back({nome_da_impressora(obj), into_u8(obj->get_printer_type_display_str()), sit, StudioHoras::texto(obj->get_dev_id()),
+                                  obj->get_dev_id()});
             }
         }
         c.menu.push_back({"Abrir o portal", []() {
@@ -1554,11 +1588,12 @@ void StudioMochilaPanel::encher_contas()
         if (cb.ativa && bambu) {
             c.sub    = "Conta ativa na nuvem - neste computador";
             c.estado = "Ligada";
-            for (MachineObject* obj : impressoras_deste_computador()) {
+            for (MachineObject* obj : impressoras_da_conta()) {
                 StudioHoras::pedir(obj->get_dev_id());
                 c.imps.push_back({nome_da_impressora(obj), obj->printer_type.empty() ? "" : nome_do_modelo(obj->printer_type),
-                                  situacao_da_impressora(obj) + (obj->is_lan_mode_printer() ? " (rede local)" : ""),
-                                  StudioHoras::texto(obj->get_dev_id())});
+                                  situacao_da_impressora(obj) + (obj->is_lan_mode_printer() ? " (rede local)" : "") +
+                                      (obj->studio_tambem_no_portal ? " - também no portal" : ""),
+                                  StudioHoras::texto(obj->get_dev_id()), obj->get_dev_id()});
             }
             c.menu.push_back({"Levar para o portal (Fábrica)", []() { wxGetApp().studio_levar_bambu_ao_portal(); }});
             c.menu.push_back({"Desligar deste computador", []() { wxGetApp().studio_desligar_conta_bambu(); }});
@@ -1585,9 +1620,10 @@ void StudioMochilaPanel::encher_contas()
     // Conta Bambu ligada que ainda não está na lista guardada (o plug-in entrou por fora)
     if (bambu && StudioMarcas::contas_bambu().empty()) {
         Conexao c{"BL", VERDE, "Bambu Lab - " + agente->get_user_name(BBL_CLOUD_PROVIDER), "Conta ativa na nuvem - neste computador", "Ligada", VERDE};
-        for (MachineObject* obj : impressoras_deste_computador())
+        for (MachineObject* obj : impressoras_da_conta())
             c.imps.push_back({nome_da_impressora(obj), obj->printer_type.empty() ? "" : nome_do_modelo(obj->printer_type),
-                              situacao_da_impressora(obj), StudioHoras::texto(obj->get_dev_id())});
+                              situacao_da_impressora(obj) + (obj->studio_tambem_no_portal ? " - também no portal" : ""),
+                              StudioHoras::texto(obj->get_dev_id()), obj->get_dev_id()});
         c.menu.push_back({"Levar para o portal (Fábrica)", []() { wxGetApp().studio_levar_bambu_ao_portal(); }});
         c.menu.push_back({"Desligar deste computador", []() { wxGetApp().studio_desligar_conta_bambu(); }});
         conexoes.push_back(c);
@@ -1601,7 +1637,7 @@ void StudioMochilaPanel::encher_contas()
         if (!ca.erro.empty()) c.sub = ca.erro;
         for (const auto& m : marcas_v)
             if (m.de_onde == "Nuvem Anycubic - " + ca.apelido)
-                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas});
+                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas, m.chave});
         const int id = ca.id;
         const std::string apelido = ca.apelido;
         c.menu.push_back({"Entrar de novo", [this]() { ligar_anycubic(); }});
@@ -1625,7 +1661,7 @@ void StudioMochilaPanel::encher_contas()
                   "Ligada", VERDE};
         for (const auto& m : marcas_v)
             if (m.chave == "REDE" + std::to_string(r.id)) {
-                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas});
+                c.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas, m.chave});
                 if (m.situacao == "desligada") { c.estado = "Desligada"; c.estado_cor = VERMELHO; }
             }
         const int id = r.id;
@@ -2043,32 +2079,90 @@ int StudioMochilaPanel::posicao(const std::string& id) const
     return -1;
 }
 
+// 1.12.10: as cópias do mesmo grupo viram uma unidade só (na ordem em que a primeira aparece).
+std::vector<std::vector<int>> StudioMochilaPanel::unidades() const
+{
+    std::vector<std::vector<int>> v;
+    std::map<std::string, int> onde;
+    for (int i = 0; i < (int) m_itens.size(); ++i) {
+        const std::string& g = m_itens[i].grupo;
+        if (g.empty()) { v.push_back({i}); continue; }
+        auto it = onde.find(g);
+        if (it == onde.end()) { onde[g] = (int) v.size(); v.push_back({i}); }
+        else v[it->second].push_back(i);
+    }
+    return v;
+}
+
+int StudioMochilaPanel::unidade_de(const std::string& id) const
+{
+    const auto us = unidades();
+    for (int u = 0; u < (int) us.size(); ++u) {
+        const Item& primeiro = m_itens[us[u].front()];
+        if (us[u].size() > 1 && id == "G:" + primeiro.grupo) return u;
+        for (int i : us[u])
+            if (m_itens[i].id == id) return u;
+    }
+    return -1;
+}
+
+namespace {
+
+// O texto da situação de uma cópia que foi pela Fila da Farm.
+std::string situacao_da_farm(const StudioMochilaPanel::Item& it)
+{
+    const std::string& e = it.farm_estado;
+    if (e == "imprimindo") return "Imprimindo - " + std::to_string(std::max(0, std::min(100, it.farm_pct))) + "%";
+    if (e == "separada" || e == "subindo") return "Indo para a impressora";
+    if (e == "espera" || e.empty()) return it.farm_msg.rfind("Esperando", 0) == 0 ? "Esperando na Farm" : "Na Fila da Farm";
+    return e;
+}
+
+} // namespace
+
 void StudioMochilaPanel::encher_fila(bool forcar)
 {
     m_itens = ler();
     std::string assinatura;
     for (const auto& it : m_itens) assinatura += it.id + "|";
-    if (posicao(m_escolhido) < 0) m_escolhido = m_itens.empty() ? "" : m_itens.front().id;
+    for (const auto& g : m_abertos) assinatura += "A:" + g + "|";
+    if (posicao(m_escolhido) < 0 && unidade_de(m_escolhido) < 0) m_escolhido = m_itens.empty() ? "" : m_itens.front().id;
 
     if (forcar || assinatura != m_assinatura) {
         m_assinatura = assinatura;
         m_lista->Freeze();
         m_lista_sizer->Clear(true);
         m_linhas.clear();
-        for (const auto& it : m_itens) {
+        const auto us = unidades();
+
+        // Um cartão: item solto (it) ou o cabeçalho do grupo (grupo com as cópias)
+        auto cartao_da_fila = [this](const Item& it, int copias) {
             Linha ln;
-            ln.id = it.id;
+            ln.id = copias > 1 ? "G:" + it.grupo : it.id;
             ln.painel = new wxPanel(m_lista, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_SIMPLE);
             auto* s = new wxBoxSizer(wxHORIZONTAL);
+            if (copias > 1) {
+                auto* seta = new wxStaticText(ln.painel, wxID_ANY, wxString::FromUTF8(m_abertos.count(it.grupo) ? "▾" : "▸"));
+                seta->SetFont(seta->GetFont().Scaled(1.3f));
+                seta->SetCursor(wxCursor(wxCURSOR_HAND));
+                const std::string g = it.grupo;
+                seta->Bind(wxEVT_LEFT_DOWN, [this, g](wxMouseEvent&) {
+                    if (m_abertos.count(g)) m_abertos.erase(g); else m_abertos.insert(g);
+                    CallAfter([this]() { encher_fila(true); });
+                });
+                s->Add(seta, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(6));
+            }
             s->Add(new wxStaticBitmap(ln.painel, wxID_ANY, miniatura(it.png, FromDIP(52))), 0, wxALL, FromDIP(6));
             auto* txt = new wxBoxSizer(wxVERTICAL);
-            auto* nome = new wxStaticText(ln.painel, wxID_ANY, tx(it.nome + " - Placa " + std::to_string(it.placa)));
+            auto* nome = new wxStaticText(ln.painel, wxID_ANY, tx(it.nome + " - Placa " + std::to_string(it.placa) +
+                                                                  (copias > 1 ? "  × " + std::to_string(copias) : "")));
             nome->SetFont(nome->GetFont().Bold());
             txt->Add(nome);
             std::string l2;
             if (!it.modelo_id.empty()) l2 += nome_do_modelo(it.modelo_id);
-            if (it.tempo_s > 0) l2 += (l2.empty() ? "" : " - ") + tempo_na_tela(it.tempo_s);
-            if (it.gramas > 0) l2 += (l2.empty() ? "" : " - ") + gramas_na_tela(it.gramas);
+            if (it.tempo_s > 0) l2 += (l2.empty() ? "" : " - ") + tempo_na_tela(it.tempo_s) + (copias > 1 ? " cada" : "");
+            if (it.gramas > 0) l2 += (l2.empty() ? "" : " - ") + gramas_na_tela(it.gramas) + (copias > 1 ? " cada" : "");
+            if (it.lote_portal > 0) l2 += (l2.empty() ? "" : " - ") + std::string("pelo portal");
             if (l2.empty()) l2 = "Entrou em " + it.criado_em;
             auto* linha2 = new wxStaticText(ln.painel, wxID_ANY, tx(l2));
             linha2->SetForegroundColour(CINZA);
@@ -2094,17 +2188,64 @@ void StudioMochilaPanel::encher_fila(bool forcar)
             ln.mandar = new wxButton(ln.painel, wxID_ANY, tx("Mandar"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
             ln.mandar->SetBackgroundColour(LARANJA);
             ln.mandar->SetForegroundColour(*wxWHITE);
-            const std::string id = it.id;
-            ln.mandar->Bind(wxEVT_BUTTON, [this, id](wxCommandEvent&) { mandar(id); });
+            const std::string id = ln.id;
+            ln.mandar->Bind(wxEVT_BUTTON, [this, id](wxCommandEvent&) {
+                // No grupo, manda a próxima cópia que está na fila
+                if (id.rfind("G:", 0) == 0) {
+                    const std::string g = id.substr(2);
+                    for (const auto& x : m_itens)
+                        if (x.grupo == g && (x.situacao.empty() || x.situacao == "erro")) { mandar(x.id); return; }
+                    return;
+                }
+                mandar(id);
+            });
             dir->Add(ln.mandar, 0, wxALIGN_RIGHT | wxTOP, FromDIP(4));
             s->Add(dir, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(8));
             ln.painel->SetSizer(s);
-            clique_no_cartao(ln.painel, [this, id]() { escolher(id); });
+            ligar_arrasto(ln.painel, id);
             m_lista_sizer->Add(ln.painel, 0, wxEXPAND | wxALL, FromDIP(4));
             m_linhas.push_back(ln);
+        };
+
+        // A linha de uma cópia dentro do grupo aberto: pequena, com a impressora e a situação
+        auto linha_da_copia = [this](const Item& it, int n) {
+            Linha ln;
+            ln.id = it.id;
+            ln.copia = true;
+            ln.painel = new wxPanel(m_lista, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
+            ln.painel->SetBackgroundColour(wxColour(250, 250, 250));
+            auto* s = new wxBoxSizer(wxHORIZONTAL);
+            auto* rot = new wxStaticText(ln.painel, wxID_ANY, tx("Peça " + std::to_string(n)));
+            rot->SetFont(rot->GetFont().Bold());
+            s->Add(rot, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(48));
+            ln.impressora = new wxStaticText(ln.painel, wxID_ANY, wxEmptyString);
+            ln.impressora->SetForegroundColour(CINZA);
+            s->Add(ln.impressora, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(14));
+            ln.barra = new wxGauge(ln.painel, wxID_ANY, 100, wxDefaultPosition, wxSize(FromDIP(80), FromDIP(5)));
+            s->Add(ln.barra, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(8));
+            ln.situacao = new wxStaticText(ln.painel, wxID_ANY, wxEmptyString);
+            ln.situacao->SetFont(ln.situacao->GetFont().Bold());
+            s->Add(ln.situacao, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, FromDIP(8));
+            ln.mandar = new wxButton(ln.painel, wxID_ANY, tx("Mandar"), wxDefaultPosition, wxDefaultSize, wxBU_EXACTFIT);
+            const std::string id = it.id;
+            ln.mandar->Bind(wxEVT_BUTTON, [this, id](wxCommandEvent&) { mandar(id); });
+            s->Add(ln.mandar, 0, wxALIGN_CENTER_VERTICAL | wxALL, FromDIP(4));
+            ln.painel->SetSizer(s);
+            clique_no_cartao(ln.painel, [this, id]() { escolher(id); });
+            m_lista_sizer->Add(ln.painel, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(4));
+            m_linhas.push_back(ln);
+        };
+
+        for (const auto& u : us) {
+            const Item& primeiro = m_itens[u.front()];
+            cartao_da_fila(primeiro, (int) u.size());
+            if (u.size() > 1 && m_abertos.count(primeiro.grupo)) {
+                int n = 0;
+                for (int i : u) linha_da_copia(m_itens[i], ++n);
+            }
         }
         if (m_itens.empty()) {
-            auto* vazia = new wxStaticText(m_lista, wxID_ANY, tx("A fila está vazia. Fatie uma placa e use o botão Mochila de Nerd > "
+            auto* vazia = new wxStaticText(m_lista, wxID_ANY, tx("A fila está vazia. Fatie uma placa e use Imprimir como Mochileiro > "
                                                                   "Pôr na fila deste computador, ou + Pôr arquivo."));
             vazia->SetForegroundColour(CINZA);
             vazia->Wrap(FromDIP(500));
@@ -2117,6 +2258,66 @@ void StudioMochilaPanel::encher_fila(bool forcar)
     atualizar_linhas();
 }
 
+// 1.12.10 (Hugo, 18/12/2026: "arrastar para mudar a ordem"): segurar o cartão e soltar em cima de outro muda a ordem;
+// soltar no mesmo cartão é um toque (escolhe a linha).
+void StudioMochilaPanel::ligar_arrasto(wxWindow* w, const std::string& id)
+{
+    if (!w) return;
+    if (!dynamic_cast<wxButton*>(w)) {
+        w->Bind(wxEVT_LEFT_DOWN, [this, id](wxMouseEvent& e) { m_arrastando = id; e.Skip(); });
+        w->Bind(wxEVT_MOTION, [this, w](wxMouseEvent& e) {
+            if (e.Dragging() && !m_arrastando.empty()) w->SetCursor(wxCursor(wxCURSOR_SIZENS));
+            e.Skip();
+        });
+        w->Bind(wxEVT_LEFT_UP, [this, id, w](wxMouseEvent& e) {
+            w->SetCursor(wxNullCursor);
+            const std::string de = m_arrastando;
+            m_arrastando.clear();
+            // Em qual cartão soltou
+            std::string para;
+            wxWindow* sob = wxFindWindowAtPoint(wxGetMousePosition());
+            while (sob && para.empty()) {
+                for (const auto& ln : m_linhas)
+                    if (ln.painel == sob) { para = ln.id; break; }
+                sob = sob->GetParent();
+                if (sob == m_lista) break;
+            }
+            if (!de.empty() && !para.empty() && para != de) {
+                const int u_de = unidade_de(de), u_para = unidade_de(para);
+                if (u_de >= 0 && u_para >= 0 && u_de != u_para) {
+                    CallAfter([this, u_de, u_para]() { mover_unidade(u_de, u_para); });
+                    return;
+                }
+            }
+            CallAfter([this, id]() { escolher(id); });
+            e.Skip();
+        });
+    }
+    for (wxWindow* f : w->GetChildren()) ligar_arrasto(f, id);
+}
+
+// Leva a unidade (item ou grupo) "de" para o lugar da unidade "para", e grava a ordem nova.
+void StudioMochilaPanel::mover_unidade(int de, int para)
+{
+    auto us = unidades();
+    if (de < 0 || para < 0 || de >= (int) us.size() || para >= (int) us.size() || de == para) return;
+    std::vector<std::string> ordem;   // ids na ordem nova
+    auto u = us[de];
+    us.erase(us.begin() + de);
+    us.insert(us.begin() + para, u);
+    for (const auto& x : us)
+        for (int i : x) ordem.push_back(m_itens[i].id);
+    auto itens = ler();
+    std::vector<Item> nova;
+    for (const auto& id : ordem)
+        for (const auto& x : itens)
+            if (x.id == id) { nova.push_back(x); break; }
+    for (const auto& x : itens)   // o que entrou na fila enquanto isso vai para o fim
+        if (std::find(ordem.begin(), ordem.end(), x.id) == ordem.end()) nova.push_back(x);
+    gravar(nova);
+    encher_fila(true);
+}
+
 // Situação de cada cartão (sem remontar), a cada 3 s. Também percebe quando a impressão terminou.
 void StudioMochilaPanel::atualizar_linhas()
 {
@@ -2125,7 +2326,9 @@ void StudioMochilaPanel::atualizar_linhas()
     for (auto& it : m_itens) {
         MachineObject* obj = impressora(it.impressora_id);
         StudioMarcas::Impressora mc;
-        if ((it.situacao == "imprimindo") && marca_da_chave(it.impressora_id, mc) && mc.ao_vivo) {
+        if (it.situacao == "farm") {
+            // A Farm diz pela consulta ao portal (consultar_farm)
+        } else if ((it.situacao == "imprimindo") && marca_da_chave(it.impressora_id, mc) && mc.ao_vivo) {
             if (mc.situacao == "imprimindo" || mc.situacao == "pausada") {
                 vistos_imprimindo().insert(it.id);
             } else if (mc.situacao != "desligada" && vistos_imprimindo().count(it.id)) {
@@ -2148,7 +2351,7 @@ void StudioMochilaPanel::atualizar_linhas()
             }
         }
         if (it.situacao.empty()) ++na_fila;
-        else if (it.situacao == "imprimindo" || it.situacao == "mandando") ++imprimindo;
+        else if (it.situacao == "imprimindo" || it.situacao == "mandando" || it.situacao == "farm") ++imprimindo;
         else ++mandadas;
     }
     if (mudou) {
@@ -2160,21 +2363,24 @@ void StudioMochilaPanel::atualizar_linhas()
         gravar(itens);
     }
     std::string r = std::to_string(na_fila) + " na fila";
-    if (imprimindo) r += " - " + std::to_string(imprimindo) + " imprimindo";
+    if (imprimindo) r += " - " + std::to_string(imprimindo) + " imprimindo ou na Farm";
     if (mandadas) r += " - " + std::to_string(mandadas) + " já mandadas";
     m_resumo->SetLabel(tx(r));
+    if (IsShownOnScreen()) consultar_farm();
 
-    for (auto& ln : m_linhas) {
-        const int i = posicao(ln.id);
-        if (i < 0) continue;
+    // Situação, cor e % de um item
+    auto situacao_do_item = [this](int i, std::string& sit, wxColour& cor, int& pct) {
         const Item& it = m_itens[i];
         MachineObject* obj = impressora(it.impressora_id);
-        std::string sit;
-        wxColour cor = CINZA;
-        int pct = -1;
-        if (it.situacao.empty()) { sit = (i == 0 || (i > 0 && !m_itens[i - 1].situacao.empty())) ? "Próxima" : "Na fila"; cor = LARANJA; }
+        cor = CINZA;
+        pct = -1;
+        if (it.situacao.empty()) { sit = "Na fila"; cor = LARANJA; }
         else if (it.situacao == "mandando") { sit = "Mandando..."; cor = AZUL; }
-        else if (it.situacao == "imprimindo") {
+        else if (it.situacao == "farm") {
+            sit = situacao_da_farm(it);
+            cor = it.farm_estado == "imprimindo" ? VERDE : it.farm_estado == "espera" || it.farm_estado.empty() ? wxColour(170, 120, 0) : AZUL;
+            if (it.farm_estado == "imprimindo") pct = it.farm_pct;
+        } else if (it.situacao == "imprimindo") {
             StudioMarcas::Impressora mc;
             const bool marca = marca_da_chave(it.impressora_id, mc);
             pct = obj ? obj->mc_print_percent : marca ? int(mc.progresso) : 0;
@@ -2182,18 +2388,110 @@ void StudioMochilaPanel::atualizar_linhas()
             sit = pausada ? "Pausada - " + std::to_string(pct) + "%" : "Imprimindo - " + std::to_string(pct) + "%";
             cor = VERDE;
         } else if (it.situacao == "erro") { sit = "Com erro"; cor = VERMELHO; }
-        else { sit = it.terminou_em.empty() ? "Mandada" : "Terminou " + it.terminou_em.substr(it.terminou_em.size() > 5 ? it.terminou_em.size() - 5 : 0); cor = AZUL; }
-        ln.situacao->SetLabel(tx(sit));
-        ln.situacao->SetForegroundColour(cor);
-        ln.impressora->SetLabel(tx(it.impressora_nome.empty() ? "" : "em " + it.impressora_nome));
-        ln.barra->Show(pct >= 0);
-        if (pct >= 0) ln.barra->SetValue(std::max(0, std::min(100, pct)));
-        ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou" || it.situacao == "enviada");
-        ln.mandar->SetLabel(tx(it.situacao.empty() ? "Mandar" : "Mandar de novo"));
-        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? wxColour(255, 240, 225) : wxNullColour);
+        else if (it.situacao == "enviada") { sit = it.impressora_id.rfind("PORT:", 0) == 0 ? "Na Fila da Farm" : "Mandada"; cor = AZUL; }
+        else { sit = it.terminou_em.empty() ? "Feita" : "Feita " + it.terminou_em.substr(it.terminou_em.size() > 5 ? it.terminou_em.size() - 5 : 0); cor = VERDE; }
+    };
+
+    for (auto& ln : m_linhas) {
+        if (ln.id.rfind("G:", 0) == 0) {
+            // Cabeçalho do grupo: quantas feitas, imprimindo, esperando e na fila
+            const std::string g = ln.id.substr(2);
+            int total = 0, feitas = 0, impr = 0, fila = 0, erros = 0, esperando = 0;
+            for (const auto& x : m_itens) {
+                if (x.grupo != g) continue;
+                ++total;
+                if (x.situacao == "terminou") ++feitas;
+                else if (x.situacao.empty()) ++fila;
+                else if (x.situacao == "erro") ++erros;
+                else if (x.situacao == "farm" && (x.farm_estado == "espera" || x.farm_estado.empty())) ++esperando;
+                else ++impr;
+            }
+            ln.situacao->SetLabel(tx(std::to_string(feitas) + " de " + std::to_string(total) + " feitas"));
+            ln.situacao->SetForegroundColour(feitas == total ? VERDE : LARANJA);
+            std::string resumo;
+            auto soma = [&resumo](int n, const char* t) { if (n) resumo += (resumo.empty() ? "" : " - ") + std::to_string(n) + " " + t; };
+            soma(impr, "imprimindo");
+            soma(esperando, "esperando na Farm");
+            soma(fila, "na fila");
+            soma(erros, "com erro");
+            ln.impressora->SetLabel(tx(resumo));
+            ln.barra->Show(true);
+            ln.barra->SetValue(total ? feitas * 100 / total : 0);
+            ln.mandar->Show(fila > 0 || erros > 0);
+            ln.mandar->SetLabel(tx("Mandar a próxima"));
+        } else {
+            const int i = posicao(ln.id);
+            if (i < 0) continue;
+            const Item& it = m_itens[i];
+            std::string sit;
+            wxColour cor;
+            int pct;
+            situacao_do_item(i, sit, cor, pct);
+            ln.situacao->SetLabel(tx(sit));
+            ln.situacao->SetForegroundColour(cor);
+            ln.impressora->SetLabel(tx(it.impressora_nome.empty() ? "" : "em " + it.impressora_nome));
+            ln.barra->Show(pct >= 0);
+            if (pct >= 0) ln.barra->SetValue(std::max(0, std::min(100, pct)));
+            ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou" || it.situacao == "enviada");
+            ln.mandar->SetLabel(tx(it.situacao.empty() ? "Mandar" : "Mandar de novo"));
+        }
+        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? wxColour(255, 240, 225) : ln.copia ? wxColour(250, 250, 250) : wxNullColour);
         ln.painel->Layout();
         ln.painel->Refresh();
     }
+}
+
+// 1.12.10: o que foi pela Fila da Farm pergunta ao portal a situação de cada mesa (de 15 em 15 s com a aba aberta, de
+// minuto em minuto fechada).
+void StudioMochilaPanel::consultar_farm()
+{
+    const long long agora = (long long) std::time(nullptr);
+    if (m_farm_pedindo || agora - m_farm_quando < (IsShownOnScreen() ? 15 : 60)) return;
+    std::string tarefas;
+    for (const auto& it : m_itens)
+        if (it.situacao == "farm" && it.tarefa_portal > 0) tarefas += (tarefas.empty() ? "" : ",") + std::to_string(it.tarefa_portal);
+    if (tarefas.empty()) return;
+    m_farm_quando  = agora;
+    m_farm_pedindo = true;
+    wxWeakRef<StudioMochilaPanel> eu(this);
+    wxGetApp().studio_situacao_da_farm("", tarefas, [eu](bool ok, std::string corpo) {
+        if (!eu) return;
+        eu->m_farm_pedindo = false;
+        if (!ok) return;
+        json j = json::parse(corpo, nullptr, false);
+        if (!j.is_object() || !j.contains("tarefas") || !j["tarefas"].is_array()) return;
+        auto itens = ler();
+        bool mudou = false;
+        for (const auto& t : j["tarefas"]) {
+            if (!t.is_object()) continue;
+            const int tid = t.value("id", 0);
+            for (auto& x : itens) {
+                if (x.tarefa_portal != tid || x.situacao != "farm") continue;
+                const std::string e = texto(t, "estado"), msg = texto(t, "mensagem"), imp = texto(t, "impressora");
+                const int pct = t.value("progresso", 0);
+                if (e != x.farm_estado || msg != x.farm_msg || pct != x.farm_pct || (!imp.empty() && imp != x.impressora_nome)) mudou = true;
+                x.farm_estado = e;
+                x.farm_msg    = msg;
+                x.farm_pct    = pct;
+                if (!imp.empty()) x.impressora_nome = imp;
+                if (e == "terminou" || e == "concluida") {
+                    x.situacao    = "terminou";
+                    x.terminou_em = agora_na_tela();
+                    mudou         = true;
+                } else if (e == "falhou" || e == "erro" || e == "cancelada") {
+                    x.situacao    = "erro";
+                    x.erro        = msg.empty() ? (e == "cancelada" ? "A mesa foi cancelada na Fila da Farm." : "A impressão falhou na Farm.") : msg;
+                    x.terminou_em = agora_na_tela();
+                    mudou         = true;
+                }
+            }
+        }
+        if (mudou) {
+            gravar(itens);
+            eu->encher_fila();
+            eu->mostrar_detalhes();
+        }
+    });
 }
 
 void StudioMochilaPanel::escolher(const std::string& id)
@@ -2206,20 +2504,81 @@ void StudioMochilaPanel::escolher(const std::string& id)
 void StudioMochilaPanel::mostrar_detalhes()
 {
     if (!m_det) return;
-    const int i = posicao(m_escolhido);
-    const bool tem = i >= 0;
+    // 1.12.10 (Hugo, 19/12/2026: "não consigo ler a mensagem"): os textos quebram na largura do painel
+    const int largura_info = std::max(FromDIP(260), m_det->GetClientSize().x - FromDIP(24));
+    const int largura_vivo = std::max(FromDIP(200), m_det->GetClientSize().x - FromDIP(190));
+    auto pronto = [this, largura_info, largura_vivo]() {
+        m_det_info->Wrap(largura_info);
+        m_det_vivo->Wrap(largura_vivo);
+        m_det->Layout();
+    };
     m_det_mandar->Show(false);
     m_det_pausar->Show(false);
     m_det_parar->Show(false);
     m_det_dispositivo->Show(false);
     m_det_barra->Show(false);
-    if (!tem) {
+
+    // O grupo de cópias
+    if (m_escolhido.rfind("G:", 0) == 0) {
+        const std::string g = m_escolhido.substr(2);
+        std::vector<const Item*> copias;
+        for (const auto& x : m_itens)
+            if (x.grupo == g) copias.push_back(&x);
+        if (copias.empty()) { m_escolhido.clear(); mostrar_detalhes(); return; }
+        const Item& p = *copias.front();
+        m_det_titulo->SetLabel(tx(p.nome + " - Placa " + std::to_string(p.placa) + "  × " + std::to_string(copias.size())));
+        if (m_det_foto_de != p.id) { m_det_foto->SetBitmap(miniatura(p.png, FromDIP(150))); m_det_foto_de = p.id; }
+        int feitas = 0, impr = 0, fila = 0, erros = 0, esperando = 0, falta_s = 0;
+        std::string recados;
+        for (const Item* x : copias) {
+            if (x->situacao == "terminou") ++feitas;
+            else if (x->situacao.empty()) { ++fila; falta_s += x->tempo_s; }
+            else if (x->situacao == "erro") ++erros;
+            else if (x->situacao == "farm" && (x->farm_estado == "espera" || x->farm_estado.empty())) {
+                ++esperando;
+                falta_s += x->tempo_s;
+                if (!x->farm_msg.empty() && recados.find(x->farm_msg) == std::string::npos) recados += x->farm_msg + "\n";
+            } else ++impr;
+        }
+        m_det_situacao->SetLabel(tx(std::to_string(feitas) + " de " + std::to_string(copias.size()) + " feitas"));
+        m_det_situacao->SetForegroundColour(feitas == (int) copias.size() ? VERDE : LARANJA);
+        m_det_barra->SetValue(int(feitas * 100 / copias.size()));
+        m_det_barra->Show();
+        std::string vivo = std::to_string(impr) + " imprimindo - " + std::to_string(esperando) + " esperando na Farm - " +
+                           std::to_string(fila) + " na fila" + (erros ? " - " + std::to_string(erros) + " com erro" : "") + "\n";
+        if (falta_s > 0) vivo += "Ainda faltam " + tempo_na_tela(falta_s) + " de impressão (somando as que não começaram)\n";
+        if (!recados.empty()) vivo += "\n" + recados;
+        m_det_vivo->SetLabel(tx(vivo));
+        std::string info;
+        if (!p.modelo_id.empty()) info += "Fatiado para: " + nome_do_modelo(p.modelo_id) + "\n";
+        if (p.tempo_s > 0) info += "Cada peça: " + tempo_na_tela(p.tempo_s) + (p.gramas > 0 ? " - " + gramas_na_tela(p.gramas) : "") + "\n";
+        if (p.gramas > 0) info += "Filamento no total: " + gramas_na_tela(p.gramas * copias.size()) + "\n";
+        if (p.lote_portal > 0) info += "Pelo portal, numa ordem só da Fila da Farm\n";
+        info += "Entrou na fila em " + p.criado_em + "\n\n";
+        int n = 0;
+        for (const Item* x : copias) {
+            ++n;
+            std::string sit = x->situacao.empty() ? "na fila" : x->situacao == "farm" ? situacao_da_farm(*x)
+                            : x->situacao == "terminou" ? "feita" : x->situacao == "erro" ? "com erro" : x->situacao;
+            info += "Peça " + std::to_string(n) + ": " + sit + (x->impressora_nome.empty() ? "" : " - " + x->impressora_nome) + "\n";
+        }
+        m_det_info->SetLabel(tx(info));
+        if (fila > 0 || erros > 0) {
+            m_det_mandar->SetLabel(tx("Mandar a próxima"));
+            m_det_mandar->Show();
+        }
+        pronto();
+        return;
+    }
+
+    const int i = posicao(m_escolhido);
+    if (i < 0) {
         m_det_titulo->SetLabel(tx("Detalhes"));
         m_det_situacao->SetLabel(wxEmptyString);
         m_det_vivo->SetLabel(wxEmptyString);
         m_det_info->SetLabel(tx("Toque numa linha da fila."));
         if (!m_det_foto_de.empty()) { m_det_foto->SetBitmap(miniatura("", FromDIP(150))); m_det_foto_de.clear(); }
-        m_det->Layout();
+        pronto();
         return;
     }
     const Item& it = m_itens[i];
@@ -2245,7 +2604,7 @@ void StudioMochilaPanel::mostrar_detalhes()
         if (!h.empty()) info += " (" + h + ")";
         info += "\n";
     }
-    if (!it.mandado_em.empty()) info += "Mandada em " + it.mandado_em + "\n";
+    if (!it.mandado_em.empty()) info += (it.lote_portal > 0 ? "Foi para a Fila da Farm em " : "Mandada em ") + it.mandado_em + "\n";
     if (!it.terminou_em.empty()) info += (it.situacao == "erro" ? "Parou em " : "Terminou em ") + it.terminou_em + "\n";
     if (!it.erro.empty()) info += "Erro: " + it.erro + "\n";
     m_det_info->SetLabel(tx(info));
@@ -2257,6 +2616,20 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det_situacao->SetForegroundColour(LARANJA);
         m_det_mandar->SetLabel(tx("Mandar para a impressora"));
         m_det_mandar->Show();
+    } else if (it.situacao == "farm") {
+        // 1.12.10: a situação da mesa na Farm, igual ao portal
+        sit = situacao_da_farm(it);
+        const bool esperando = it.farm_estado == "espera" || it.farm_estado.empty();
+        m_det_situacao->SetForegroundColour(esperando ? wxColour(170, 120, 0) : it.farm_estado == "imprimindo" ? VERDE : AZUL);
+        if (it.farm_estado == "imprimindo") {
+            m_det_barra->SetValue(std::max(0, std::min(100, it.farm_pct)));
+            m_det_barra->Show();
+        }
+        vivo = it.farm_msg.empty() ? (esperando ? "Na Fila da Farm, esperando a vez." : "") : it.farm_msg;
+        if (esperando && it.farm_msg.find("limpar") != std::string::npos)
+            vivo += "\n\nTire a peça que ficou na impressora e confirme a mesa limpa (na impressora ou na Fila da Farm do portal): "
+                    "aí a Farm manda esta.";
+        if (it.lote_portal > 0) vivo += "\n\nOrdem " + std::to_string(it.lote_portal) + " na Fila da Farm.";
     } else if ((it.situacao == "imprimindo" || it.situacao == "mandando") && obj) {
         const int pct = std::max(0, std::min(100, obj->mc_print_percent));
         sit = it.situacao == "mandando" ? "Mandando..." : (obj->is_in_printing_pause() ? "Pausada - " : "Imprimindo - ") + std::to_string(pct) + "%";
@@ -2309,20 +2682,33 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
     } else {
-        sit = it.situacao == "enviada" ? "Mandada" : "Terminou";
-        if (it.situacao == "enviada") vivo = "Esta marca não passa a situação para programas de fora: acompanhe na tela da impressora.";
-        m_det_situacao->SetForegroundColour(AZUL);
+        const bool pelo_portal = it.impressora_id.rfind("PORT:", 0) == 0;
+        sit = it.situacao == "enviada" ? (pelo_portal ? "Na Fila da Farm" : "Mandada") : "Feita";
+        if (it.situacao == "enviada")
+            vivo = pelo_portal ? "Foi para a Fila da Farm antes da versão 1.12.10, que ainda não acompanhava a mesa: veja a situação "
+                                 "na Fila da Farm do portal."
+                               : "Esta marca não passa a situação para programas de fora: acompanhe na tela da impressora.";
+        m_det_situacao->SetForegroundColour(it.situacao == "enviada" ? AZUL : VERDE);
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
         if (obj) m_det_dispositivo->Show();
     }
     m_det_situacao->SetLabel(tx(sit));
     m_det_vivo->SetLabel(tx(vivo));
-    m_det->Layout();
+    pronto();
 }
 
-void StudioMochilaPanel::mandar(const std::string& id, const std::string& preferida)
+void StudioMochilaPanel::mandar(const std::string& id_pedido, const std::string& preferida)
 {
+    // 1.12.10: no grupo de cópias, vai a próxima que está na fila (ou a que deu erro)
+    std::string id = id_pedido;
+    if (id.rfind("G:", 0) == 0) {
+        const std::string g = id.substr(2);
+        id.clear();
+        for (const auto& x : m_itens)
+            if (x.grupo == g && (x.situacao.empty() || x.situacao == "erro")) { id = x.id; break; }
+        if (id.empty()) return;
+    }
     const int i = posicao(id);
     if (i < 0) return;
     const Item item = m_itens[i];
@@ -2395,40 +2781,60 @@ void StudioMochilaPanel::vigiar()
     if (r == wxID_YES) mandar(p.id, m_imp_ids[s]);
 }
 
+// 1.12.10: o arquivo é das cópias todas; só sai da pasta quando nenhuma das que ficam usa
+static void apagar_arquivos_se_ninguem_usa(const StudioMochilaPanel::Item& x, const std::vector<StudioMochilaPanel::Item>& ficam)
+{
+    for (const auto& y : ficam)
+        if (y.arquivo == x.arquivo) return;
+    boost::system::error_code ec;
+    fs::remove(x.arquivo, ec);
+    if (!x.config.empty()) fs::remove(x.config, ec);
+    if (!x.png.empty()) fs::remove(x.png, ec);
+}
+
 void StudioMochilaPanel::mover(int delta)
 {
-    const int de = posicao(m_escolhido);
+    const int de = unidade_de(m_escolhido);
+    if (de < 0) return;
     const int para = de + delta;
-    if (de < 0 || para < 0 || para >= (int) m_itens.size()) return;
-    auto itens = ler();
-    int ia = -1, ib = -1;
-    for (int i = 0; i < (int) itens.size(); ++i) {
-        if (itens[i].id == m_itens[de].id) ia = i;
-        if (itens[i].id == m_itens[para].id) ib = i;
-    }
-    if (ia < 0 || ib < 0) return;
-    std::swap(itens[ia], itens[ib]);
-    gravar(itens);
-    encher_fila(true);
+    if (para < 0 || para >= (int) unidades().size()) return;
+    mover_unidade(de, para);
 }
 
 void StudioMochilaPanel::tirar()
 {
-    const int i = posicao(m_escolhido);
-    if (i < 0) return;
-    const Item escolhida = m_itens[i];
-    MessageDialog dlg(this, tx("Tirar " + escolhida.nome + " (placa " + std::to_string(escolhida.placa) + ") da fila?"),
-                      tx("Fila deste computador"), wxYES_NO);
+    std::vector<std::string> sair;
+    std::string pergunta;
+    if (m_escolhido.rfind("G:", 0) == 0) {
+        const std::string g = m_escolhido.substr(2);
+        int pendentes = 0;
+        std::string nome;
+        for (const auto& x : m_itens)
+            if (x.grupo == g) {
+                nome = x.nome + " (placa " + std::to_string(x.placa) + ")";
+                // Do grupo saem as que não estão imprimindo nem na Farm
+                if (x.situacao != "imprimindo" && x.situacao != "mandando" && x.situacao != "farm") sair.push_back(x.id);
+                if (x.situacao.empty()) ++pendentes;
+            }
+        if (sair.empty()) return;
+        pergunta = "Tirar da fila as " + std::to_string(sair.size()) + " cópias de " + nome + " que não estão imprimindo" +
+                   (pendentes ? " (" + std::to_string(pendentes) + " ainda não foram)" : "") + "?";
+    } else {
+        const int i = posicao(m_escolhido);
+        if (i < 0) return;
+        sair.push_back(m_itens[i].id);
+        pergunta = "Tirar " + m_itens[i].nome + " (placa " + std::to_string(m_itens[i].placa) + ") da fila?";
+    }
+    MessageDialog dlg(this, tx(pergunta), tx("Fila deste computador"), wxYES_NO);
     dlg.SetButtonLabel(wxID_YES, tx("Tirar da fila"));
     dlg.SetButtonLabel(wxID_NO, tx("Deixar"));
     if (dlg.ShowModal() != wxID_YES) return;
     auto itens = ler();
-    itens.erase(std::remove_if(itens.begin(), itens.end(), [&](const Item& x) { return x.id == escolhida.id; }), itens.end());
-    gravar(itens);
-    boost::system::error_code ec;
-    fs::remove(escolhida.arquivo, ec);
-    if (!escolhida.config.empty()) fs::remove(escolhida.config, ec);
-    if (!escolhida.png.empty()) fs::remove(escolhida.png, ec);
+    std::vector<Item> ficam, saem;
+    for (const auto& x : itens)
+        (std::find(sair.begin(), sair.end(), x.id) == sair.end() ? ficam : saem).push_back(x);
+    gravar(ficam);
+    for (const auto& x : saem) apagar_arquivos_se_ninguem_usa(x, ficam);
     m_escolhido.clear();
     encher_fila();
     mostrar_detalhes();
@@ -2437,20 +2843,138 @@ void StudioMochilaPanel::tirar()
 void StudioMochilaPanel::limpar_mandadas()
 {
     auto itens = ler();
-    std::vector<Item> ficam;
-    for (const auto& x : itens) {
-        if (x.situacao.empty() || x.situacao == "imprimindo" || x.situacao == "mandando") {
-            ficam.push_back(x);
-        } else {
-            boost::system::error_code ec;
-            fs::remove(x.arquivo, ec);
-            if (!x.config.empty()) fs::remove(x.config, ec);
-            if (!x.png.empty()) fs::remove(x.png, ec);
-        }
-    }
+    std::vector<Item> ficam, saem;
+    for (const auto& x : itens)
+        (x.situacao.empty() || x.situacao == "imprimindo" || x.situacao == "mandando" || x.situacao == "farm" ? ficam : saem).push_back(x);
     gravar(ficam);
+    for (const auto& x : saem) apagar_arquivos_se_ninguem_usa(x, ficam);
     encher_fila();
     mostrar_detalhes();
+}
+
+void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, const std::string& alvo, const std::string& serie,
+                                          std::function<void(bool, std::string)> fim)
+{
+    if (ids.empty()) return;
+    auto itens = ler();
+    const Item* primeiro = nullptr;
+    for (const auto& x : itens)
+        if (x.id == ids.front()) primeiro = &x;
+    if (!primeiro) { fim(false, "A placa não está mais na fila deste computador."); return; }
+    const std::string arquivo_3mf = primeiro->arquivo;
+    std::string nome = primeiro->nome.empty() ? std::string("placa") : primeiro->nome;
+    for (char& c : nome)
+        if (c == '/' || c == '\\' || c == ':') c = '-';
+    const int placa = std::max(1, primeiro->placa);
+    std::string nome_imp = "a primeira livre da Farm";
+    if (alvo == "estas") {
+        nome_imp = serie;
+        if (MachineObject* obj = impressora(serie)) nome_imp = nome_da_impressora(obj);
+    }
+    for (auto& x : itens)
+        if (std::find(ids.begin(), ids.end(), x.id) != ids.end()) {
+            x.situacao        = "mandando";
+            x.erro.clear();
+            x.terminou_em.clear();
+            x.impressora_id   = alvo == "estas" ? "PORT:" + serie : "PORT:";
+            x.impressora_nome = nome_imp;
+            x.mandado_em      = agora_na_tela();
+            x.farm_estado.clear();
+            x.farm_msg.clear();
+            x.farm_pct = 0;
+            vistos_imprimindo().erase(x.id);
+        }
+    gravar(itens);
+    avisar();
+    std::vector<std::pair<std::string, std::string>> campos;
+    campos.emplace_back("placa", std::to_string(placa));
+    campos.emplace_back("acao", "agora");
+    campos.emplace_back("alvo", alvo == "estas" ? "estas" : "qualquer");
+    if (alvo == "estas") campos.emplace_back("impressora", serie);
+    campos.emplace_back("copias", std::to_string(ids.size()));
+    wxGetApp().studio_mandar_ordem_com_corpo(arquivo_3mf, nome + ".3mf", campos, [ids, fim](bool ok, std::string msg, std::string corpo) {
+        std::vector<int> tarefas;
+        int lote = 0;
+        if (ok) {
+            json j = json::parse(corpo, nullptr, false);
+            if (j.is_object()) {
+                lote = j.value("lote", 0);
+                if (j.contains("tarefas") && j["tarefas"].is_array())
+                    for (const auto& t : j["tarefas"])
+                        if (t.is_number_integer()) tarefas.push_back(t.get<int>());
+            }
+        }
+        auto itens = ler();
+        size_t k = 0;
+        for (const auto& id : ids)
+            for (auto& x : itens) {
+                if (x.id != id) continue;
+                if (!ok) {
+                    x.situacao    = "erro";
+                    x.erro        = msg;
+                    x.terminou_em = agora_na_tela();
+                } else {
+                    x.situacao      = "farm";
+                    x.lote_portal   = lote;
+                    x.tarefa_portal = k < tarefas.size() ? tarefas[k] : 0;
+                    x.farm_estado   = "espera";
+                    x.farm_msg      = msg;
+                    // Portal antigo (sem as mesas na resposta): fica como mandada, sem acompanhar
+                    if (x.tarefa_portal == 0) x.situacao = "enviada";
+                    ++k;
+                }
+            }
+        gravar(itens);
+        avisar();
+        if (StudioMochilaPanel* p = aba_aberta().get()) p->m_farm_quando = 0;
+        fim(ok, msg);
+    });
+}
+
+std::string StudioMochilaPanel::mandar_direto(const std::string& id, const std::string& chave)
+{
+    auto itens = ler();
+    auto it = std::find_if(itens.begin(), itens.end(), [&](const Item& x) { return x.id == id; });
+    if (it == itens.end()) return "A placa não está mais na fila deste computador.";
+    StudioMandarDialog dlg(wxGetApp().mainframe, *it, chave);
+    if (dlg.escolhida() != chave) return "A impressora escolhida não serve para este arquivo ou não está ligada a este computador.";
+    const std::string motivo = dlg.mandar();
+    avisar();
+    return motivo;
+}
+
+std::string StudioMochilaPanel::mandar_varias_aqui(const std::vector<std::string>& ids, const std::string& preferida, bool dividir)
+{
+    if (ids.empty()) return "";
+    std::vector<std::string> alvos;
+    if (!preferida.empty()) alvos.push_back(preferida);
+    if (dividir) {
+        std::string modelo;
+        for (const auto& x : ler())
+            if (x.id == ids.front()) modelo = x.modelo_id;
+        for (MachineObject* obj : impressoras_deste_computador()) {
+            if (obj->get_dev_id() == preferida || !obj->is_online() || obj->is_in_printing()) continue;
+            if (!modelo.empty() && !obj->printer_type.empty() && obj->printer_type != modelo) continue;
+            alvos.push_back(obj->get_dev_id());
+        }
+        for (const auto& m : StudioMarcas::impressoras())
+            if (m.chave != preferida && m.situacao == "livre" && !StudioHoras::oculta(m.chave)) alvos.push_back(m.chave);
+    }
+    int mandadas = 0;
+    std::string erros;
+    for (size_t k = 0; k < ids.size() && k < alvos.size(); ++k) {
+        const std::string m = mandar_direto(ids[k], alvos[k]);
+        if (m.empty()) ++mandadas;
+        else erros += m + "\n";
+    }
+    const int ficam = (int) ids.size() - mandadas;
+    std::string r;
+    if (mandadas) r = std::to_string(mandadas) + (mandadas == 1 ? " cópia foi para a impressora" : " cópias foram para as impressoras") + ". ";
+    if (ficam > 0)
+        r += std::to_string(ficam) + (ficam == 1 ? " ficou" : " ficaram") + " na fila deste computador: quando uma impressora "
+             "terminar, mande a próxima pela aba Mochila de Nerd 3D.";
+    if (!erros.empty()) r += "\n\n" + erros;
+    return r;
 }
 
 void StudioMochilaPanel::por_arquivo()

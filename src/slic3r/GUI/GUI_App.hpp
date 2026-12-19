@@ -673,6 +673,12 @@ public:
     void            studio_mandar_ordem(const std::string& caminho_3mf, const std::string& nome_arquivo,
                                         const std::vector<std::pair<std::string, std::string>>& campos,
                                         std::function<void(bool, std::string)> fim);
+    // 1.12.10: o mesmo envio devolvendo o corpo (lote e tarefas) e a situação das mesas na Farm
+    void            studio_mandar_ordem_com_corpo(const std::string& caminho_3mf, const std::string& nome_arquivo,
+                                                  const std::vector<std::pair<std::string, std::string>>& campos,
+                                                  std::function<void(bool, std::string, std::string)> fim);
+    void            studio_situacao_da_farm(const std::string& lote, const std::string& tarefas,
+                                            std::function<void(bool, std::string)> fim);
     // 1.12.05: a versão publicada em Plataformas; `pela_pessoa` mostra também "você está na mais nova".
     void            studio_procurar_versao_nova(bool pela_pessoa);
     // 1.12.08: avisa quando o portal tem Ajustes do Nerd novos ou de versão maior (Hugo, 18/12/2026)

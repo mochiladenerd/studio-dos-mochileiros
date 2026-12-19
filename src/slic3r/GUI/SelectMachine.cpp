@@ -1,5 +1,6 @@
 #include "SelectMachine.hpp"
 #include "StudioLoteDialog.hpp"
+#include "StudioHoras.hpp"
 #include "I18N.hpp"
 
 #include "libslic3r/Utils.hpp"
@@ -4214,7 +4215,7 @@ _collect_sorted_machines(Slic3r::DeviceManager* dev_manager,
     std::vector<MachineObject*> other_list;// other bound machines
     auto _collect_machine = [&](MachineObject* obj)
     {
-         if (obj && obj->studio_do_portal)
+         if (obj && (obj->studio_do_portal || StudioHoras::oculta(obj->get_dev_id())))
          {
              return;
          }

@@ -27,6 +27,7 @@
 #include <openssl/evp.h>
 
 #include "GUI_App.hpp"
+#include "StudioHoras.hpp"
 #include "libslic3r/Config.hpp"
 #include "libslic3r/PrintConfig.hpp"
 #include "libslic3r/Utils.hpp"
@@ -988,6 +989,15 @@ void atualizar_em_segundo_plano()
         try {
             ler_anycubic(v);
             ler_rede(v);
+            // 1.12.10: sem contador da marca, as horas são as contadas pelo Studio
+            for (auto& im : v) {
+                if (!im.horas.empty()) continue;
+                if (im.ao_vivo && im.situacao != "desligada")
+                    StudioHoras::viu(im.chave, im.situacao == "imprimindo" || im.situacao == "pausada");
+                im.horas = StudioHoras::contadas(im.chave);
+                if (!im.horas.empty())
+                    im.fonte_horas = im.ao_vivo ? "contado pelo Studio" : "contado pelo Studio, pelo tempo previsto dos envios";
+            }
         } catch (const std::exception& e) {
             BOOST_LOG_TRIVIAL(warning) << "StudioMarcas: " << e.what();
         }

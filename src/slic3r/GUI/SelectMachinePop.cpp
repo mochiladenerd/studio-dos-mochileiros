@@ -211,6 +211,7 @@ void MachineObjectPanel::doRender(wxDC &dc)
             (modelo == "A1" || modelo == "A1 mini" || modelo == "P1S" || modelo == "P2S"))
             modelo += " Combo";
         studio_codigo = modelo;
+        if (m_info->studio_tambem_no_portal) studio_codigo += " - também no portal";
         // 1.12.08: as horas impressas (histórico da nuvem Bambu) na linha de baixo
         if (!m_info->studio_do_portal) {
             const std::string horas = StudioHoras::texto(m_info->get_dev_id());
@@ -329,6 +330,7 @@ void MachineObjectPanel::update_machine_info(MachineObject *info, bool is_my_dev
         if (!info->get_dev_id().empty()) dica += "\nSérie: " + info->get_dev_id();
         const std::string origem = studio_origem_da_impressora(info);
         dica += "\nVem de: " + origem.substr(origem.find('|') + 1);
+        if (info->studio_tambem_no_portal) dica += "\nTambém no portal: dá para mandar pela Fila da Farm (Imprimir como Mochileiro)";
         if (!info->studio_do_portal) {
             StudioHoras::pedir(info->get_dev_id());
             const std::string horas = StudioHoras::texto(info->get_dev_id());
@@ -753,6 +755,8 @@ void SelectMachinePopup::update_user_devices()
     //sort list
     std::vector<std::pair<std::string, MachineObject*>> user_machine_list;
     for (auto& it: m_bind_machine_list) {
+        // 1.12.10: a escondida pelo "Mostrar" do Ver impressoras não aparece (a escolhida agora fica, para não sumir)
+        if (it.second && StudioHoras::oculta(it.second->get_dev_id()) && it.second != dev->get_selected_machine()) continue;
         user_machine_list.push_back(it);
     }
 

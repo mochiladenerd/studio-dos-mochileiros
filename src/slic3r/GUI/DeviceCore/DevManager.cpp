@@ -1059,6 +1059,9 @@ namespace Slic3r
                                             (elem.contains("dev_studio_origem") && elem["dev_studio_origem"] == "portal");
                     if (obj->studio_do_portal)
                         obj->dev_connection_type = "cloud";
+                    obj->studio_tambem_no_portal = !obj->studio_do_portal && elem.contains("dev_studio_tambem_no_portal") &&
+                                                   elem["dev_studio_tambem_no_portal"].is_boolean() &&
+                                                   elem["dev_studio_tambem_no_portal"].get<bool>();
 
                     if (!elem["dev_id"].is_null())
                         obj->set_dev_id(elem["dev_id"].get<std::string>());
@@ -1153,18 +1156,35 @@ namespace Slic3r
                 return da_bambu;
             if (!b.contains("devices") || !b["devices"].is_array())
                 b["devices"] = json::array();
-            std::set<std::string> do_portal_ids;
+            // 1.12.10 (Hugo, 19/12/2026: "por que carregou apenas as impressoras do portal e não da Bambu Lab?"): a mesma
+            // série nas duas fica a da conta Bambu (fala direto, entra no Imprimir placa e na conexão da Bambu) com o
+            // selo "também no portal" e o nome e o código da Farm; o envio pelo portal continua no Imprimir como Mochileiro.
+            std::set<std::string> da_bambu_ids;
+            for (const auto& elem : b["devices"])
+                if (elem.contains("dev_id") && elem["dev_id"].is_string()) da_bambu_ids.insert(elem["dev_id"].get<std::string>());
+            std::map<std::string, json> do_portal_por_id;
             json juntos = json::array();
             for (auto elem : p["devices"]) {
                 if (!elem.contains("dev_id") || !elem["dev_id"].is_string())
                     continue;
-                do_portal_ids.insert(elem["dev_id"].get<std::string>());
+                const std::string id = elem["dev_id"].get<std::string>();
+                if (da_bambu_ids.count(id)) { do_portal_por_id[id] = elem; continue; }
                 elem["dev_studio_origem"] = "portal";
                 juntos.push_back(elem);
             }
-            for (const auto& elem : b["devices"])
-                if (!(elem.contains("dev_id") && elem["dev_id"].is_string() && do_portal_ids.count(elem["dev_id"].get<std::string>())))
-                    juntos.push_back(elem);
+            for (auto elem : b["devices"]) {
+                if (elem.contains("dev_id") && elem["dev_id"].is_string()) {
+                    auto achou = do_portal_por_id.find(elem["dev_id"].get<std::string>());
+                    if (achou != do_portal_por_id.end()) {
+                        elem["dev_studio_tambem_no_portal"] = true;
+                        for (auto it = achou->second.begin(); it != achou->second.end(); ++it)
+                            if (it.key().rfind("dev_studio_", 0) == 0) elem[it.key()] = it.value();
+                        if (achou->second.contains("dev_name") && achou->second["dev_name"].is_string())
+                            elem["dev_name"] = achou->second["dev_name"];
+                    }
+                }
+                juntos.push_back(elem);
+            }
             b["devices"] = juntos;
             // Cada pedido de lista sobe a geração: a do portal veio depois, e a resposta com a geração velha seria
             // jogada fora como atrasada.

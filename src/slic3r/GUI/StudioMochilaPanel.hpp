@@ -18,8 +18,10 @@
 // - "Mandar para a impressora" manda o arquivo já fatiado direto (PrintJob sem passar pela Preparação, como a
 //   calibração faz): só as impressoras do mesmo modelo do arquivo, as cores na AMS e as opções de sempre.
 
+#include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -50,7 +52,18 @@ public:
 
     // Põe a placa atual (já fatiada) na fila deste computador. Devolve false e avisa quando não deu.
     // id_novo: devolve o id do item e não mostra o aviso (o Imprimir como Mochileiro manda em seguida)
-    static bool por_na_fila(Plater* plater, std::string* id_novo = nullptr);
+    // 1.12.10: quantidade = cópias da mesma placa, que andam juntas (grupo) na fila; ids devolve todas
+    static bool por_na_fila(Plater* plater, std::string* id_novo = nullptr, int quantidade = 1, std::vector<std::string>* ids = nullptr);
+    // 1.12.10: manda itens da fila ao portal numa ordem só (Imprimir agora com as cópias) e acompanha cada mesa
+    //   alvo "estas" (na impressora serie) ou "qualquer" (a primeira livre com a cor)
+    static void mandar_ao_portal(const std::vector<std::string>& ids, const std::string& alvo, const std::string& serie,
+                                 std::function<void(bool, std::string)> fim);
+    // 1.12.10: manda um item direto para uma impressora deste computador, sem abrir a janela (cores pela AMS mais perto).
+    // Devolve o motivo quando não deu.
+    static std::string mandar_direto(const std::string& id, const std::string& chave);
+    // 1.12.10: várias cópias deste computador: a primeira na preferida e, com dividir, as outras nas livres do mesmo
+    // modelo; o que sobra fica na fila. Devolve o resumo.
+    static std::string mandar_varias_aqui(const std::vector<std::string>& ids, const std::string& preferida, bool dividir);
     // 1.12.09: abre o "Mandar para a impressora" da fila para o item, com a impressora já escolhida
     static void mandar_agora(const std::string& id, const std::string& preferida);
     // Avisa a aba aberta (se houver) que a fila, as contas, as horas ou a versão mudaram.
@@ -77,6 +90,12 @@ public:
         std::string impressora_id, impressora_nome;
         std::string situacao;     // "" (na fila), "mandando", "imprimindo", "terminou", "erro"
         std::string erro, terminou_em;
+        // 1.12.10
+        std::string grupo;                 // as cópias da mesma placa (Quantidade) andam juntas
+        int lote_portal = 0;               // a ordem no portal, quando foi pela Fila da Farm
+        int tarefa_portal = 0;             // a mesa desta cópia na Farm
+        std::string farm_estado, farm_msg; // a situação da mesa na Farm (espera, imprimindo...) e o recado dela
+        int farm_pct = 0;
     };
 
     static std::vector<Item> ler();
@@ -98,6 +117,7 @@ private:
         wxStaticText* impressora{nullptr};
         wxGauge* barra{nullptr};
         wxButton* mandar{nullptr};
+        bool copia{false};   // 1.12.10: linha de uma cópia dentro do grupo aberto
     };
 
     wxWindow* montar_fila(wxWindow* pai);
@@ -118,6 +138,16 @@ private:
     void copiar_para_o_suporte();
     void encher_contas();
     int  posicao(const std::string& id) const;
+    // 1.12.10: cada unidade da lista é um item solto ou um grupo de cópias (índices em m_itens)
+    std::vector<std::vector<int>> unidades() const;
+    int  unidade_de(const std::string& id) const;
+    void mover_unidade(int de, int para);
+    void ligar_arrasto(wxWindow* w, const std::string& id);
+    void consultar_farm();
+    std::set<std::string> m_abertos;      // grupos abertos na lista
+    long long             m_farm_quando{0};
+    bool                  m_farm_pedindo{false};
+    std::string           m_arrastando;   // a linha que está sendo arrastada (id ou "G:grupo")
 
     wxSimplebook*         m_abas{nullptr};
     std::vector<wxPanel*> m_botoes_aba;   // 1.12.09: as abas grandes (a escolhida em laranja)

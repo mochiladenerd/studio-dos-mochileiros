@@ -19,6 +19,7 @@
 
 class wxStaticText;
 class wxChoice;
+class wxSpinCtrl;
 class wxBoxSizer;
 class wxStaticBitmap;
 class Button;
@@ -53,6 +54,14 @@ private:
     Button*       m_bt_local{nullptr};
     wxChoice*     m_imp{nullptr};
     wxChoice*     m_como{nullptr};
+    // 1.12.10 (Hugo, 19/12/2026: "quando eu mandar imprimir ter a opção de colocar a quantidade"): as cópias andam
+    // juntas (uma ordem só na Farm, um grupo na fila deste computador)
+    wxSpinCtrl*   m_qtd{nullptr};
+    wxChoice*     m_dividir{nullptr};
+    wxStaticText* m_r_dividir{nullptr};
+    wxStaticText* m_total{nullptr};
+    int           m_tempo_s{0};
+    double        m_gramas{0};
     wxStaticText* m_aviso{nullptr};
     wxStaticText* m_dica{nullptr};
     Button*       m_ok{nullptr};

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <mutex>
 #include <thread>
 
@@ -240,6 +241,128 @@ void pedir(const std::string& dev_id)
             contas()[dev_id].quando  = agora();
         }
     }).detach();
+}
+
+namespace {
+
+struct Contada { double segundos = 0; int impressoes = 0; };
+
+std::map<std::string, Contada>& contadas_mapa()
+{
+    static std::map<std::string, Contada> m;
+    static bool leu = false;
+    if (!leu) {
+        leu = true;
+        try {
+            boost::nowide::ifstream f((fs::path(data_dir()) / "studio_horas_contadas.json").string());
+            if (f) {
+                json j = json::parse(f, nullptr, false);
+                if (j.is_object())
+                    for (auto it = j.begin(); it != j.end(); ++it)
+                        if (it.value().is_object())
+                            m[it.key()] = {it.value().value("segundos", 0.0), it.value().value("impressoes", 0)};
+            }
+        } catch (...) {}
+    }
+    return m;
+}
+
+void gravar_contadas()
+{
+    json j = json::object();
+    for (const auto& p : contadas_mapa()) j[p.first] = {{"segundos", p.second.segundos}, {"impressoes", p.second.impressoes}};
+    try {
+        boost::nowide::ofstream f((fs::path(data_dir()) / "studio_horas_contadas.json").string());
+        f << j.dump(1);
+    } catch (...) {}
+}
+
+std::set<std::string>& ocultas_conjunto()
+{
+    static std::set<std::string> s;
+    static bool leu = false;
+    if (!leu) {
+        leu = true;
+        try {
+            boost::nowide::ifstream f((fs::path(data_dir()) / "studio_ocultas.json").string());
+            if (f) {
+                json j = json::parse(f, nullptr, false);
+                if (j.is_array())
+                    for (const auto& x : j)
+                        if (x.is_string()) s.insert(x.get<std::string>());
+            }
+        } catch (...) {}
+    }
+    return s;
+}
+
+std::map<std::string, long long>& inicios()
+{
+    static std::map<std::string, long long> m;
+    return m;
+}
+
+} // namespace
+
+void somar(const std::string& chave, double segundos, int impressoes)
+{
+    if (chave.empty() || segundos <= 0) return;
+    std::lock_guard<std::mutex> l(trava());
+    Contada& c = contadas_mapa()[chave];
+    c.segundos += segundos;
+    c.impressoes += impressoes;
+    gravar_contadas();
+}
+
+std::string contadas(const std::string& chave)
+{
+    std::lock_guard<std::mutex> l(trava());
+    auto it = contadas_mapa().find(chave);
+    if (it == contadas_mapa().end() || it->second.segundos <= 0) return "";
+    const long long horas = (long long) (it->second.segundos / 3600.0 + 0.5);
+    std::string t = milhar(horas) + " h impressas";
+    if (it->second.impressoes > 0)
+        t += " - " + milhar(it->second.impressoes) + (it->second.impressoes == 1 ? " impressão" : " impressões");
+    return t;
+}
+
+void viu(const std::string& chave, bool imprimindo)
+{
+    if (chave.empty()) return;
+    double soma = 0;
+    {
+        std::lock_guard<std::mutex> l(trava());
+        auto it = inicios().find(chave);
+        if (imprimindo) {
+            if (it == inicios().end()) inicios()[chave] = agora();
+            return;
+        }
+        if (it == inicios().end()) return;
+        soma = double(agora() - it->second);
+        inicios().erase(it);
+    }
+    if (soma > 60 && soma < 7 * 86400.0) somar(chave, soma, 1);
+}
+
+bool oculta(const std::string& chave)
+{
+    if (chave.empty()) return false;
+    std::lock_guard<std::mutex> l(trava());
+    return ocultas_conjunto().count(chave) > 0;
+}
+
+void ocultar(const std::string& chave, bool esconder)
+{
+    if (chave.empty()) return;
+    std::lock_guard<std::mutex> l(trava());
+    auto& s = ocultas_conjunto();
+    if (esconder) s.insert(chave); else s.erase(chave);
+    json j = json::array();
+    for (const auto& x : s) j.push_back(x);
+    try {
+        boost::nowide::ofstream f((fs::path(data_dir()) / "studio_ocultas.json").string());
+        f << j.dump();
+    } catch (...) {}
 }
 
 }}} // namespace Slic3r::GUI::StudioHoras
