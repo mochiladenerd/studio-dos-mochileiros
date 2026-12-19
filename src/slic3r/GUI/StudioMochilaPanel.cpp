@@ -31,6 +31,9 @@
 #include <wx/listctrl.h>
 #include <wx/menu.h>
 #include <wx/cursor.h>
+#include <wx/dcclient.h>
+#include <wx/dcmemory.h>
+#include <wx/imaglist.h>
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
 #include <wx/statbox.h>
@@ -245,21 +248,64 @@ class StudioProgresso : public ProgressIndicator
 public:
     explicit StudioProgresso(std::string id) : m_id(std::move(id)) {}
     void clear_percent() override {}
+    // 1.12.11 (Hugo, 19/12/2026: a linha dizia "Com erro" sem dizer por quê): guarda a mensagem e a etapa em que parou
     void show_error_info(wxString msg, int, wxString, wxString) override
     {
-        const std::string id = m_id, erro = into_u8(msg);
-        wxGetApp().CallAfter([id, erro]() { StudioMochilaPanel::marcar(id, "erro", erro.empty() ? "Não deu para mandar." : erro); });
+        std::string erro = into_u8(msg);
+        if (erro.empty()) erro = "Não deu para mandar.";
+        if (!m_etapa.empty() && m_etapa != erro) erro += " (etapa: " + m_etapa + ")";
+        const std::string id = m_id;
+        wxGetApp().CallAfter([id, erro]() { StudioMochilaPanel::marcar(id, "erro", erro); });
     }
     void set_range(int r) override { m_range = r; }
     void set_cancel_callback(CancelFn) override {}
     void set_progress(int) override {}
-    void set_status_text(const char*) override {}
+    // O PrintJob para em alguns casos só com o texto (sem cartão de memória, cartão só de leitura, G-code inválido):
+    // esses viram erro aqui, senão a linha ficava em "Mandando..." para sempre.
+    void set_status_text(const char* t) override
+    {
+        m_etapa = t ? t : "";
+        std::string min = m_etapa;
+        for (auto& c : min) c = (char) std::tolower((unsigned char) c);
+        const bool parou = min.find("storage") != std::string::npos && min.find("sending") == std::string::npos;
+        if (parou || min.find("gcode") != std::string::npos && min.find("fail") != std::string::npos) {
+            const std::string id = m_id, erro = m_etapa;
+            wxGetApp().CallAfter([id, erro]() { StudioMochilaPanel::marcar(id, "erro", erro); });
+        }
+    }
     int  get_range() const override { return m_range; }
 
 private:
-    std::string m_id;
+    std::string m_id, m_etapa;
     int m_range{100};
 };
+
+// 1.12.11: o motivo do erro em português, com o que fazer (a mensagem do envio vem em inglês ou é genérica)
+std::string explicar_erro(const std::string& erro)
+{
+    std::string m = erro;
+    for (auto& c : m) c = (char) std::tolower((unsigned char) c);
+    auto tem = [&m](const char* x) { return m.find(x) != std::string::npos; };
+    if (tem("retrieving printer information") || tem("informações da impressora"))
+        return "A impressora ainda estava se apresentando ao Studio. Espere uns segundos e mande de novo.";
+    if (tem("storage") || tem("sd card") || tem("cartão") || tem("armazenamento"))
+        return "Problema no cartão de memória da impressora (faltando, cheio, só de leitura ou com defeito). Confira o cartão e mande de novo.";
+    if (tem("ftp") || tem("lan") || tem("ip address") || tem("rede"))
+        return "Não deu para falar com a impressora pela rede local. Confira se ela está na mesma rede e ligada, e mande de novo.";
+    if (tem("timeout") || tem("tempo esgotado") || tem("demorou"))
+        return "A impressora demorou para responder. Confira o sinal dela e mande de novo.";
+    if (tem("not exist") || tem("não existe") || tem("not found"))
+        return "O arquivo não chegou inteiro. Mande de novo; se repetir, fatie a placa outra vez.";
+    if (tem("over size") || tem("too large") || tem("grande"))
+        return "O arquivo é grande demais para a impressora.";
+    if (tem("md5") || tem("cloud") || tem("nuvem"))
+        return "A nuvem da Bambu recusou o envio. Confira se a impressora está online e ligada à conta deste computador, e mande de novo.";
+    if (tem("cancel"))
+        return "O envio foi cancelado.";
+    if (tem("gcode") || tem("g-code"))
+        return "O arquivo fatiado não é válido para esta impressora. Fatie a placa de novo.";
+    return "A impressora ou a nuvem recusou o envio. Confira se ela está ligada, com sinal e com a mesa livre, e mande de novo.";
+}
 
 void ligar_o_aviso_do_envio()
 {
@@ -555,7 +601,58 @@ namespace {
 struct Bandeja {
     int ams = -1, slot = -1;   // ams 255 = carretel externo
     std::string tipo, cor, nome;
+    int sobra_pct = -1, peso = 0;   // 1.12.11: quanto sobra (0-100, -1 sem leitura) e o peso do rolo cheio (g)
+    std::string letra() const
+    {
+        if (ams == VIRTUAL_TRAY_MAIN_ID || ams < 0) return "Ext";
+        if (ams >= 128) return "H" + std::to_string(ams - 127);
+        return std::string(1, char('A' + ams)) + std::to_string(slot + 1);
+    }
+    int sobra_g() const { return sobra_pct > 0 && peso > 0 ? peso * sobra_pct / 100 : -1; }
 };
+
+// 1.12.11 (Hugo, 19/12/2026): o rolo escolhido para cada cor fica lembrado por impressora
+// (studio_rolos.json: { "dev_id": { "PETG|#5B5A2E": "0:0" } }).
+json& rolos_lembrados()
+{
+    static json j;
+    static bool lido = false;
+    if (!lido) {
+        lido = true;
+        boost::nowide::ifstream f((fs::path(data_dir()) / "studio_rolos.json").string());
+        try { if (f) f >> j; } catch (...) { j = json::object(); }
+        if (!j.is_object()) j = json::object();
+    }
+    return j;
+}
+
+std::string chave_da_cor(const std::string& tipo, const std::string& cor)
+{
+    std::string c = cor;
+    for (auto& x : c) x = (char) std::toupper((unsigned char) x);
+    return tipo + "|" + c.substr(0, std::min<size_t>(c.size(), 7));
+}
+
+void lembrar_rolo(const std::string& dev_id, const std::string& tipo, const std::string& cor, int ams, int slot)
+{
+    json& j = rolos_lembrados();
+    j[dev_id][chave_da_cor(tipo, cor)] = std::to_string(ams) + ":" + std::to_string(slot);
+    boost::nowide::ofstream f((fs::path(data_dir()) / "studio_rolos.json").string());
+    if (f) f << j.dump();
+}
+
+bool rolo_lembrado(const std::string& dev_id, const std::string& tipo, const std::string& cor, int& ams, int& slot)
+{
+    const json& j = rolos_lembrados();
+    if (!j.contains(dev_id) || !j[dev_id].is_object()) return false;
+    const std::string k = chave_da_cor(tipo, cor);
+    if (!j[dev_id].contains(k) || !j[dev_id][k].is_string()) return false;
+    const std::string v = j[dev_id][k].get<std::string>();
+    const auto p = v.find(':');
+    if (p == std::string::npos) return false;
+    try { ams = std::stoi(v.substr(0, p)); slot = std::stoi(v.substr(p + 1)); } catch (...) { return false; }
+    return true;
+}
 
 std::vector<Bandeja> bandejas(MachineObject* obj)
 {
@@ -564,6 +661,15 @@ std::vector<Bandeja> bandejas(MachineObject* obj)
     externo.ams  = VIRTUAL_TRAY_MAIN_ID;
     externo.slot = 0;
     externo.nome = "Carretel externo";
+    // 1.12.11: o carretel externo com o que a impressora informa (cor e material)
+    if (obj && obj->vt_slot.size() > 0) {
+        const DevAmsTray& vt = obj->vt_slot[0];
+        if (vt.is_tray_info_ready()) {
+            externo.tipo = vt.get_display_filament_type().empty() ? vt.m_fila_type : vt.get_display_filament_type();
+            externo.cor  = vt.color;
+            if (!externo.tipo.empty()) externo.nome = "Carretel externo - " + externo.tipo;
+        }
+    }
     if (obj && obj->GetFilaSystem()) {
         for (auto& a : obj->GetFilaSystem()->GetAmsList()) {
             if (!a.second) continue;
@@ -579,6 +685,8 @@ std::vector<Bandeja> bandejas(MachineObject* obj)
                 if (b.tipo.empty()) b.tipo = tr->m_fila_type;
                 b.cor  = tr->color;
                 b.nome = "AMS " + std::to_string(ams_id < 128 ? ams_id + 1 : ams_id - 127) + " - " + std::to_string(b.slot + 1) + " - " + b.tipo;
+                b.sobra_pct = tr->remain;
+                try { b.peso = tr->weight.empty() ? 0 : std::stoi(tr->weight); } catch (...) { b.peso = 0; }
                 v.push_back(b);
             }
         }
@@ -621,6 +729,62 @@ bool marca_da_chave(const std::string& chave, StudioMarcas::Impressora& saida)
     return false;
 }
 
+// 1.12.11 (Hugo, 19/12/2026: "não estão carregando os rolos... poderia vir da mesma forma do padrão"): cada rolo da AMS é
+// uma bolinha com a cor, a letra (A1..A4, Ext) e o material; a escolhida fica com a borda laranja.
+class ChipRolo : public wxWindow
+{
+public:
+    ChipRolo(wxWindow* pai, const Bandeja& b, bool clicavel)
+        : wxWindow(pai, wxID_ANY, wxDefaultPosition, wxSize(pai->FromDIP(62), pai->FromDIP(64))), m_b(b)
+    {
+        SetBackgroundStyle(wxBG_STYLE_PAINT);
+        if (clicavel) SetCursor(wxCursor(wxCURSOR_HAND));
+        std::string dica = b.nome;
+        if (b.sobra_g() > 0) dica += "\nSobra ~" + std::to_string(b.sobra_g()) + " g (" + std::to_string(b.sobra_pct) + "%)";
+        else if (b.sobra_pct > 0) dica += "\nSobra " + std::to_string(b.sobra_pct) + "%";
+        SetToolTip(tx(dica));
+        Bind(wxEVT_PAINT, [this](wxPaintEvent&) {
+            wxPaintDC dc(this);
+            const wxSize t = GetClientSize();
+            dc.SetBackground(wxBrush(m_on ? wxColour(255, 244, 234) : GetParent()->GetBackgroundColour()));
+            dc.Clear();
+            if (m_on) {
+                dc.SetPen(wxPen(wxColour(240, 122, 16), 2));
+                dc.SetBrush(*wxTRANSPARENT_BRUSH);
+                dc.DrawRoundedRectangle(1, 1, t.x - 2, t.y - 2, 6);
+            }
+            const int r = FromDIP(15), cx = t.x / 2, cy = FromDIP(20);
+            const bool vazio = m_b.cor.empty();
+            wxColour c = vazio ? wxColour(238, 238, 238) : cor_wx(m_b.cor);
+            dc.SetPen(wxPen(wxColour(0, 0, 0, 40), 1));
+            dc.SetBrush(wxBrush(c));
+            dc.DrawCircle(cx, cy, r);
+            const int lum = (c.Red() * 299 + c.Green() * 587 + c.Blue() * 114) / 1000;
+            dc.SetTextForeground(vazio ? wxColour(150, 155, 165) : lum > 150 ? wxColour(40, 40, 40) : *wxWHITE);
+            wxFont f = GetFont();
+            f.SetPointSize(std::max(7, f.GetPointSize() - 1));
+            f.MakeBold();
+            dc.SetFont(f);
+            const wxString letra = tx(m_b.letra());
+            wxSize tl = dc.GetTextExtent(letra);
+            dc.DrawText(letra, cx - tl.x / 2, cy - tl.y / 2);
+            f.SetWeight(wxFONTWEIGHT_NORMAL);
+            dc.SetFont(f);
+            dc.SetTextForeground(wxColour(60, 66, 82));
+            wxString mat = tx(m_b.tipo.empty() ? (m_b.ams == VIRTUAL_TRAY_MAIN_ID ? "vazio" : "?") : m_b.tipo);
+            if (mat.length() > 9) mat = mat.Left(8) + ".";
+            tl = dc.GetTextExtent(mat);
+            dc.DrawText(mat, cx - tl.x / 2, cy + r + FromDIP(3));
+        });
+    }
+    void marcar(bool on) { m_on = on; Refresh(); }
+    const Bandeja& bandeja() const { return m_b; }
+
+private:
+    Bandeja m_b;
+    bool    m_on{false};
+};
+
 class StudioMandarDialog : public wxDialog
 {
 public:
@@ -657,38 +821,46 @@ public:
         raiz->Add(topo, 0, wxEXPAND | wxALL, b);
         raiz->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, b);
 
-        auto* meio = new wxBoxSizer(wxHORIZONTAL);
-        // Impressoras
-        auto* esq = new wxBoxSizer(wxVERTICAL);
-        auto* ti = new wxStaticText(this, wxID_ANY, tx("Impressora - só as do mesmo modelo do arquivo"));
+        // 1.12.11: no molde do Imprimir placa: a impressora numa caixa de escolha, embaixo os rolos e as opções
+        auto* meio = new wxBoxSizer(wxVERTICAL);
+        auto* ti = new wxStaticText(this, wxID_ANY, tx("Impressora"));
         ti->SetFont(ti->GetFont().Bold());
-        esq->Add(ti, 0, wxBOTTOM, FromDIP(6));
-        m_lista = new wxListBox(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(330), FromDIP(170)));
-        esq->Add(m_lista, 1, wxEXPAND);
+        meio->Add(ti, 0, wxBOTTOM, FromDIP(6));
+        m_lista = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(640), -1));
+        meio->Add(m_lista, 0, wxEXPAND);
         m_fora = new wxStaticText(this, wxID_ANY, wxEmptyString);
         m_fora->SetForegroundColour(CINZA);
-        esq->Add(m_fora, 0, wxTOP, FromDIP(6));
-        meio->Add(esq, 1, wxEXPAND | wxRIGHT, b);
+        meio->Add(m_fora, 0, wxTOP, FromDIP(4));
 
-        // Cores e opções
-        auto* dir = new wxBoxSizer(wxVERTICAL);
-        m_titulo_cores = new wxStaticText(this, wxID_ANY, tx("Cores do arquivo -> AMS"));
+        auto* lt = new wxBoxSizer(wxHORIZONTAL);
+        m_titulo_cores = new wxStaticText(this, wxID_ANY, tx("Cores do arquivo -> rolos"));
         m_titulo_cores->SetFont(m_titulo_cores->GetFont().Bold());
-        dir->Add(m_titulo_cores, 0, wxBOTTOM, FromDIP(6));
-        m_cores = new wxFlexGridSizer(3, FromDIP(6), FromDIP(8));
-        m_cores->AddGrowableCol(2, 1);
-        dir->Add(m_cores, 0, wxEXPAND);
+        lt->Add(m_titulo_cores, 0, wxALIGN_CENTER_VERTICAL);
+        lt->AddStretchSpacer();
+        m_atualizar = new wxStaticText(this, wxID_ANY, tx("⟳ Atualizar os rolos"));
+        m_atualizar->SetForegroundColour(LARANJA);
+        m_atualizar->SetCursor(wxCursor(wxCURSOR_HAND));
+        m_atualizar->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { ler_rolos(true); });
+        lt->Add(m_atualizar, 0, wxALIGN_CENTER_VERTICAL);
+        meio->Add(lt, 0, wxEXPAND | wxTOP, FromDIP(14));
+        m_cores = new wxFlexGridSizer(4, FromDIP(6), FromDIP(10));
+        m_cores->AddGrowableCol(3, 1);
+        meio->Add(m_cores, 0, wxEXPAND | wxTOP, FromDIP(8));
+        m_rolos_msg = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        meio->Add(m_rolos_msg, 0, wxEXPAND | wxTOP, FromDIP(8));
+
         auto* to = new wxStaticText(this, wxID_ANY, tx("Opções da impressora"));
         to->SetFont(to->GetFont().Bold());
-        dir->Add(to, 0, wxTOP | wxBOTTOM, FromDIP(10));
+        meio->Add(to, 0, wxTOP | wxBOTTOM, FromDIP(10));
+        auto* opc = new wxGridSizer(2, FromDIP(6), FromDIP(20));
         m_nivelar   = new wxCheckBox(this, wxID_ANY, tx("Nivelar a mesa"));
         m_timelapse = new wxCheckBox(this, wxID_ANY, tx("Timelapse"));
         m_fluxo     = new wxCheckBox(this, wxID_ANY, tx("Calibrar o fluxo"));
         m_nivelar->SetValue(true);
-        dir->Add(m_nivelar, 0, wxBOTTOM, FromDIP(4));
-        dir->Add(m_timelapse, 0, wxBOTTOM, FromDIP(4));
-        dir->Add(m_fluxo, 0, wxBOTTOM, FromDIP(4));
-        meio->Add(dir, 1, wxEXPAND);
+        opc->Add(m_nivelar);
+        opc->Add(m_timelapse);
+        opc->Add(m_fluxo);
+        meio->Add(opc, 0);
         raiz->Add(meio, 1, wxEXPAND | wxALL, b);
 
         raiz->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, b);
@@ -713,7 +885,9 @@ public:
             }
             if (obj->get_dev_id() == preferida) sel = (int) m_ids.size();
             m_ids.push_back(obj->get_dev_id());
-            m_lista->Append(tx(nome_da_impressora(obj) + " - " + situacao_da_impressora(obj)));
+            std::string rot = nome_da_impressora(obj) + " - " + situacao_da_impressora(obj);
+            if (obj->studio_tambem_no_portal) rot += " - conta Bambu (também no portal)";
+            m_lista->Append(tx(rot));
         }
         // 1.12.09 (Hugo, 18/12/2026: "tenho várias A1 e não carrega nenhuma"): as do portal também, do mesmo modelo.
         // Vão pelo portal, como um Imprimir agora naquela impressora (a Farm cuida das cores e da fila dela).
@@ -752,6 +926,7 @@ public:
             aviso += std::string(aviso.empty() ? "" : "\n") + "Anycubic e outras marcas aparecem todas: confira se o arquivo foi fatiado para a escolhida.";
         if (!aviso.empty()) m_fora->SetLabel(tx(aviso));
         if (m_ids.empty()) {
+            m_vazio = true;
             m_lista->Append(tx(m_item.modelo_id.empty() ? "Nenhuma impressora ligada (neste computador ou no portal)."
                                                         : "Nenhuma " + StudioMochilaPanel::nome_do_modelo(m_item.modelo_id) +
                                                               " ligada (neste computador ou no portal)."));
@@ -760,10 +935,14 @@ public:
         } else {
             m_lista->SetSelection(sel);
         }
-        m_lista->Bind(wxEVT_LISTBOX, [this](wxCommandEvent&) { montar_cores(); });
-        montar_cores();
+        m_lista->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { ler_rolos(true); });
+        m_timer.SetOwner(this);
+        Bind(wxEVT_TIMER, [this](wxTimerEvent&) { tique(); }, m_timer.GetId());
+        ler_rolos(true);
         CentreOnParent();
     }
+
+    ~StudioMandarDialog() override { m_timer.Stop(); }
 
     std::string escolhida() const
     {
@@ -819,11 +998,12 @@ public:
         for (int i = 1; i <= maior; ++i) {
             int tray = -1;
             json item_v1 = {{"ams_id", 255}, {"slot_id", 255}};
-            for (size_t k = 0; k < m_item.filamentos.size() && k < m_escolhas.size(); ++k) {
+            for (size_t k = 0; k < m_item.filamentos.size() && k < m_sel.size(); ++k) {
                 if (m_item.filamentos[k].id != i) continue;
-                const int s = m_escolhas[k] ? m_escolhas[k]->GetSelection() : -1;
+                const int s = m_sel[k];
                 if (s < 0 || s >= (int) m_bandejas.size()) continue;
                 const Bandeja& bj = m_bandejas[s];
+                lembrar_rolo(dev_id, m_item.filamentos[k].tipo, m_item.filamentos[k].cor, bj.ams, bj.slot);
                 if (bj.ams == VIRTUAL_TRAY_MAIN_ID) {
                     item_v1 = {{"ams_id", VIRTUAL_TRAY_MAIN_ID}, {"slot_id", 0}};
                 } else {
@@ -929,63 +1109,178 @@ private:
         return "";
     }
 
+    // 1.12.11: ao escolher a impressora o Studio se conecta a ela (como o Imprimir placa) e pede o estado completo; as do
+    // portal pedem o estado à Farm. Os rolos aparecem em poucos segundos; até lá o Mandar espera (no máximo ~10 s).
+    void ler_rolos(bool de_novo)
+    {
+        if (m_vazio) { montar_cores(); return; }
+        const std::string chave = escolhida();
+        m_tentativas = 0;
+        m_timer.Stop();
+        const bool marca = chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
+        if (marca) { montar_cores(); return; }
+        const bool portal = chave.rfind("PORT:", 0) == 0;
+        MachineObject* obj = impressora(portal ? chave.substr(5) : chave);
+        if (!obj) { montar_cores(); return; }
+        if (portal || (obj->studio_tambem_no_portal && !obj->studio_codigo.empty() && !obj->is_online()))
+            wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+        else if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
+            if (de_novo && dev->get_selected_machine() != obj) dev->set_selected_machine(obj->get_dev_id());
+            obj->command_request_push_all(true);
+        }
+        m_carregando = bandejas(obj).size() <= 1;
+        montar_cores();
+        m_timer.Start(1000);
+    }
+
+    void tique()
+    {
+        ++m_tentativas;
+        const std::string chave = escolhida();
+        const bool portal = chave.rfind("PORT:", 0) == 0;
+        MachineObject* obj = impressora(portal ? chave.substr(5) : chave);
+        if (!obj) { m_timer.Stop(); m_carregando = false; montar_cores(); return; }
+        if (portal && m_tentativas % 3 == 0) wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+        const size_t n = bandejas(obj).size();
+        const bool pronto = n > 1 || m_tentativas >= 10 || (m_tentativas >= 4 && !obj->HasAms());
+        if (pronto) {
+            m_timer.Stop();
+            m_carregando = false;
+            montar_cores();
+        } else if (n != m_ultimo_n) {
+            montar_cores();
+        }
+        m_ultimo_n = n;
+    }
+
     void montar_cores()
     {
         m_cores->Clear(true);
-        m_escolhas.clear();
+        m_chips.clear();
+        m_sel.clear();
         const std::string chave = escolhida();
         const bool portal = chave.rfind("PORT:", 0) == 0;
-        const bool marca = portal || chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
-        m_nivelar->Show(!marca);
-        m_timelapse->Show(!marca);
-        m_fluxo->Show(!marca);
+        const bool marca = chave.rfind("ANYC", 0) == 0 || chave.rfind("REDE", 0) == 0;
+        m_nivelar->Show(!marca && !portal);
+        m_timelapse->Show(!marca && !portal);
+        m_fluxo->Show(!marca && !portal);
+        m_atualizar->Show(!marca);
+        m_rolos_msg->SetLabel(wxEmptyString);
+        if (m_ok) m_ok->Enable(!m_vazio);
+        if (m_vazio) { m_bandejas.clear(); m_titulo_cores->SetLabel(tx("Cores do arquivo")); Layout(); Fit(); return; }
         if (marca) {
             m_bandejas.clear();
             m_titulo_cores->SetLabel(tx("Cores do arquivo"));
-            auto* t = new wxStaticText(this, wxID_ANY, tx(portal ? "Vai pelo portal, como Imprimir agora nesta impressora: entra no topo "
-                                                                   "da Fila da Farm e usa as cores da AMS dela."
-                                                          : chave.rfind("ANYC", 0) == 0
-                                                              ? "Cada cor vai para o slot da ACE de mesmo material e cor mais perto."
-                                                              : "Vai o filamento que está na impressora."));
-            t->Wrap(FromDIP(320));
-            m_cores->Add(t);
-            m_cores->AddSpacer(1);
-            m_cores->AddSpacer(1);
+            m_rolos_msg->SetLabel(tx(chave.rfind("ANYC", 0) == 0 ? "Cada cor vai para o slot da ACE de mesmo material e cor mais perto."
+                                                                 : "Vai o filamento que está na impressora."));
+            m_rolos_msg->SetForegroundColour(CINZA);
+            m_rolos_msg->Wrap(FromDIP(640));
             Layout();
             Fit();
             return;
         }
-        MachineObject* obj = impressora(chave);
+        MachineObject* obj = impressora(portal ? chave.substr(5) : chave);
         m_bandejas = bandejas(obj);
+        m_titulo_cores->SetLabel(tx(obj && obj->HasAms() ? "Cores do arquivo -> rolos da AMS" : "Cores do arquivo -> carretel"));
+        if (m_carregando) {
+            m_rolos_msg->SetLabel(tx("Conectando a " + nome_da_impressora(obj) + " para ler os rolos..."));
+            m_rolos_msg->SetForegroundColour(CINZA);
+            if (m_ok && !portal) m_ok->Disable();
+        }
         if (m_item.filamentos.empty()) {
             m_cores->Add(new wxStaticText(this, wxID_ANY, tx("Este arquivo não diz as cores: vai o que está na impressora.")));
-            m_cores->AddSpacer(1);
-            m_cores->AddSpacer(1);
+            for (int k = 0; k < 3; ++k) m_cores->AddSpacer(1);
         }
         std::set<int> usadas;
-        for (const auto& f : m_item.filamentos) {
-            auto* amostra = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(16), FromDIP(16)));
+        std::string avisos;
+        const std::string dev_id = obj ? obj->get_dev_id() : std::string();
+        for (size_t k = 0; k < m_item.filamentos.size(); ++k) {
+            const auto& f = m_item.filamentos[k];
+            auto* amostra = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(26), FromDIP(26)));
             amostra->SetBackgroundColour(cor_wx(f.cor));
             m_cores->Add(amostra, 0, wxALIGN_CENTER_VERTICAL);
             std::string rot = f.tipo;
-            if (f.gramas > 0) rot += " (" + gramas_na_tela(f.gramas) + ")";
+            if (f.gramas > 0) rot += "\n" + gramas_na_tela(f.gramas);
             m_cores->Add(new wxStaticText(this, wxID_ANY, tx(rot)), 0, wxALIGN_CENTER_VERTICAL);
-            auto* esc = new wxChoice(this, wxID_ANY);
+            m_cores->Add(new wxStaticText(this, wxID_ANY, wxString::FromUTF8("→")), 0, wxALIGN_CENTER_VERTICAL);
+            // A escolha: a lembrada desta impressora; senão o mesmo material e a cor mais perto (o externo por último)
             int melhor = (int) m_bandejas.size() - 1, nota = 1 << 30;
+            int la = -1, ls = -1;
+            const bool lembrou = rolo_lembrado(dev_id, f.tipo, f.cor, la, ls);
+            bool tem_material = false;
             for (int i = 0; i < (int) m_bandejas.size(); ++i) {
                 const Bandeja& bj = m_bandejas[i];
-                esc->Append(tx(bj.nome));
-                if (bj.ams == VIRTUAL_TRAY_MAIN_ID) continue;
+                if (maiusculas(bj.tipo) == maiusculas(f.tipo)) tem_material = true;
+                if (lembrou && bj.ams == la && bj.slot == ls) { melhor = i; nota = -1; break; }
+                if (bj.ams == VIRTUAL_TRAY_MAIN_ID && bj.cor.empty()) continue;
                 int n = (maiusculas(bj.tipo) == maiusculas(f.tipo) ? 0 : 1000) + distancia(bj.cor, f.cor) + (usadas.count(i) ? 400 : 0);
                 if (n < nota) { nota = n; melhor = i; }
             }
             usadas.insert(melhor);
-            esc->SetSelection(melhor);
-            m_cores->Add(esc, 1, wxEXPAND);
-            m_escolhas.push_back(esc);
+            m_sel.push_back(melhor);
+            auto* fila = new wxBoxSizer(wxHORIZONTAL);
+            std::vector<ChipRolo*> chips;
+            for (int i = 0; i < (int) m_bandejas.size(); ++i) {
+                if (i == (int) m_bandejas.size() - 1 && i > 0) fila->Add(new wxStaticLine(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxLI_VERTICAL), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
+                auto* c = new ChipRolo(this, m_bandejas[i], !portal);
+                c->marcar(i == melhor);
+                if (!portal)
+                    c->Bind(wxEVT_LEFT_UP, [this, k, i](wxMouseEvent&) {
+                        if (k >= m_sel.size()) return;
+                        m_sel[k] = i;
+                        for (size_t z = 0; z < m_chips[k].size(); ++z) m_chips[k][z]->marcar((int) z == i);
+                        conferir_rolos();
+                    });
+                fila->Add(c, 0, wxRIGHT, FromDIP(4));
+                chips.push_back(c);
+            }
+            m_chips.push_back(chips);
+            m_cores->Add(fila, 1, wxEXPAND);
+            if (!tem_material && !m_carregando && !f.tipo.empty())
+                avisos += "Nenhum rolo de " + f.tipo + " nesta impressora: ponha um ou escolha outro rolo ou impressora.\n";
         }
-        m_titulo_cores->SetLabel(tx(obj && obj->HasAms() ? "Cores do arquivo -> AMS de " + nome_da_impressora(obj)
-                                                         : "Cores do arquivo -> carretel"));
+        Layout();
+        Fit();
+        if (portal) {
+            m_rolos_msg->SetLabel(tx(m_carregando ? "Lendo os rolos pela Farm..."
+                                                  : "Vai pelo portal, como Imprimir agora nesta impressora: entra no topo da Fila da Farm, "
+                                                    "e a Farm liga cada cor ao rolo dela sozinha."));
+            m_rolos_msg->SetForegroundColour(CINZA);
+            m_rolos_msg->Wrap(FromDIP(640));
+            Layout();
+            Fit();
+            return;
+        }
+        if (!m_carregando) conferir_rolos(avisos);
+    }
+
+    // O que avisar com os rolos escolhidos: material diferente e rolo que não dá para a peça
+    void conferir_rolos(const std::string& extra = "")
+    {
+        std::string ok, alerta = extra;
+        for (size_t k = 0; k < m_item.filamentos.size() && k < m_sel.size(); ++k) {
+            const int s = m_sel[k];
+            if (s < 0 || s >= (int) m_bandejas.size()) continue;
+            const auto& f = m_item.filamentos[k];
+            const Bandeja& bj = m_bandejas[s];
+            if (!bj.tipo.empty() && !f.tipo.empty() && maiusculas(bj.tipo) != maiusculas(f.tipo))
+                alerta += "Rolo " + bj.letra() + " é " + bj.tipo + " e a cor " + std::to_string(f.id) + " pede " + f.tipo + ".\n";
+            if (bj.sobra_g() > 0 && f.gramas > 0 && bj.sobra_g() < f.gramas)
+                alerta += "O rolo " + bj.letra() + " tem ~" + std::to_string(bj.sobra_g()) + " g e a peça pede " + gramas_na_tela(f.gramas) +
+                          ": pode acabar no meio.\n";
+            else if (ok.empty() && !bj.tipo.empty())
+                ok = "Rolo " + bj.letra() + " - " + bj.tipo + (bj.sobra_g() > 0 ? " (sobra ~" + std::to_string(bj.sobra_g()) + " g)" : "") +
+                     ". Toque em outro rolo para trocar.";
+        }
+        if (!alerta.empty()) {
+            m_rolos_msg->SetLabel(tx(alerta.substr(0, alerta.size() - 1)));
+            m_rolos_msg->SetForegroundColour(wxColour(200, 60, 20));
+        } else {
+            m_rolos_msg->SetLabel(tx(ok.empty() ? "" : "✓ " + ok));
+            m_rolos_msg->SetForegroundColour(VERDE);
+        }
+        m_rolos_msg->Wrap(FromDIP(640));
+        if (m_ok) m_ok->Enable(true);
         Layout();
         Fit();
     }
@@ -993,8 +1288,16 @@ private:
     StudioMochilaPanel::Item  m_item;
     std::vector<std::string>  m_ids;
     std::vector<Bandeja>      m_bandejas;
-    std::vector<wxChoice*>    m_escolhas;
-    wxListBox*                m_lista{nullptr};
+    std::vector<int>          m_sel;      // por cor do arquivo: o índice em m_bandejas
+    std::vector<std::vector<ChipRolo*>> m_chips;
+    wxChoice*                 m_lista{nullptr};
+    wxStaticText*             m_atualizar{nullptr};
+    wxStaticText*             m_rolos_msg{nullptr};
+    wxTimer                   m_timer;
+    int                       m_tentativas{0};
+    size_t                    m_ultimo_n{0};
+    bool                      m_carregando{false};
+    bool                      m_vazio{false};
     wxStaticText*             m_fora{nullptr};
     wxStaticText*             m_titulo_cores{nullptr};
     wxFlexGridSizer*          m_cores{nullptr};
@@ -1071,6 +1374,11 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     auto* linha_aba = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(3)));
     linha_aba->SetBackgroundColour(LARANJA);
     principal->Add(linha_aba, 0, wxEXPAND | wxLEFT | wxRIGHT, borda);
+    // 1.12.11: a página mais larga (textos compridos da Versão e ajuda) fazia o livro inteiro passar da janela e os botões da
+    // direita (Ver impressoras, ⋯, + Nova conexão) ficavam fora da tela. Com a largura mínima pequena, cada aba usa a da janela.
+    m_abas->SetMinSize(wxSize(FromDIP(600), -1));
+    for (size_t k = 0; k < m_abas->GetPageCount(); ++k) m_abas->GetPage(k)->SetMinSize(wxSize(FromDIP(600), -1));
+    sub->Wrap(FromDIP(900));
     principal->Add(m_abas, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, borda);
     escolher_aba(0);
     SetSizer(principal);
@@ -1328,16 +1636,50 @@ void ver_impressoras(wxWindow* pai, const Conexao& c)
     lista->InsertColumn(0, tx("Mostrar / Impressora"), wxLIST_FORMAT_LEFT, dlg.FromDIP(330));
     lista->InsertColumn(1, tx("Modelo"), wxLIST_FORMAT_LEFT, dlg.FromDIP(150));
     lista->InsertColumn(2, tx("Situação"), wxLIST_FORMAT_LEFT, dlg.FromDIP(130));
-    lista->InsertColumn(3, tx("Horas impressas"), wxLIST_FORMAT_LEFT, dlg.FromDIP(170));
+    lista->InsertColumn(3, tx("Horas impressas"), wxLIST_FORMAT_LEFT, dlg.FromDIP(150));
+    // 1.12.11: as bolinhas dos rolos carregados, para ver de longe qual impressora está com qual cor
+    lista->InsertColumn(4, tx("Rolos"), wxLIST_FORMAT_LEFT, dlg.FromDIP(230));
+    const int lado = dlg.FromDIP(14), larg = lado * 5 + dlg.FromDIP(8);
+    auto* imagens = new wxImageList(larg, lado, false);
+    lista->AssignImageList(imagens, wxIMAGE_LIST_SMALL);
     long n = 0;
     std::vector<std::string> chaves;
     for (const auto& i : c.imps) {
-        lista->InsertItem(n, tx(i.nome));
+        lista->InsertItem(n, tx(i.nome), -1);
         lista->CheckItem(n, !StudioHoras::oculta(i.chave));
         chaves.push_back(i.chave);
         lista->SetItem(n, 1, tx(i.modelo));
         lista->SetItem(n, 2, tx(i.situacao));
         lista->SetItem(n, 3, tx(i.horas));
+        if (MachineObject* o = eh_marca(i.chave) ? nullptr : impressora(i.chave)) {
+            if (o->studio_do_portal || (o->studio_tambem_no_portal && !o->is_online())) wxGetApp().studio_estado_da_farm(o->get_dev_id());
+            std::vector<Bandeja> rs = bandejas(o);
+            std::string tipos;
+            wxBitmap bmp(larg, lado);
+            {
+                wxMemoryDC dc(bmp);
+                dc.SetBackground(*wxWHITE_BRUSH);
+                dc.Clear();
+                int x = 0;
+                for (const auto& r : rs) {
+                    if (r.ams == VIRTUAL_TRAY_MAIN_ID && r.cor.empty()) continue;
+                    if (x + lado > larg) break;
+                    dc.SetPen(wxPen(wxColour(180, 180, 180), 1));
+                    dc.SetBrush(wxBrush(r.cor.empty() ? wxColour(238, 238, 238) : cor_wx(r.cor)));
+                    dc.DrawCircle(x + lado / 2, lado / 2, lado / 2 - 1);
+                    x += lado + 2;
+                    tipos += (tipos.empty() ? "" : " ") + r.letra();
+                }
+                dc.SelectObject(wxNullBitmap);
+            }
+            if (!tipos.empty()) {
+                const int idx = imagens->Add(bmp);
+                lista->SetItem(n, 4, tx(tipos));
+                lista->SetItemColumnImage(n, 4, idx);
+            } else {
+                lista->SetItem(n, 4, tx(o->is_online() ? "sem leitura (abra no Dispositivo)" : "-"));
+            }
+        }
         const std::string s = i.situacao;
         if (s.rfind("Desligada", 0) == 0 || s == "desligada") lista->SetItemTextColour(n, VERMELHO);
         else if (s.find("mprimindo") != std::string::npos) lista->SetItemTextColour(n, LARANJA);
@@ -1490,13 +1832,12 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Imprimir como Mochileiro: portal ou este computador, no molde do Imprimir placa\n"
-                                                   "• Imprimir placa volta a ser o do Orca\n"
-                                                   "• Conexões: várias contas Bambu e Anycubic, Snapmaker, Creality, Flashforge,\n"
-                                                   "   Wondermaker, Elegoo, Prusa e Klipper\n"
-                                                   "• A fila deste computador manda também para as impressoras do portal\n"
-                                                   "• Dispositivo com o nome inteiro e o tipo (A1, A1 Combo...)\n"
-                                                   "• Maker 3D com os 50 arquivos mais recentes da Mochila de Nerd"));
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Mandar para a impressora no molde do Imprimir placa, com os rolos da AMS\n"
+                                                   "• Aviso de rolo acabando e de material diferente; o rolo escolhido fica lembrado\n"
+                                                   "• Conexões: os botões sempre à vista e o cartão todo abre o Ver impressoras\n"
+                                                   "• Ver impressoras com os rolos de cada uma\n"
+                                                   "• Com erro: o motivo em português e o que fazer\n"
+                                                   "• Quantidade ao imprimir e a fila agrupada (1.12.10)"));
         s->Add(l, 0);
         auto* f = new wxBoxSizer(wxVERTICAL);
         f->Add(s, 1, wxEXPAND | wxALL, m);
@@ -1750,6 +2091,12 @@ void StudioMochilaPanel::encher_contas()
             l->Add(mais, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
         }
         card->SetSizer(l);
+        // 1.12.11 (Hugo, 19/12/2026: "os botões para ver a impressora não estão abrindo"): tocar em qualquer parte do cartão
+        // também abre o Ver impressoras.
+        for (wxWindow* w : std::vector<wxWindow*>{card, sig, sigt, nome, est, sub, q}) {
+            w->SetCursor(wxCursor(wxCURSOR_HAND));
+            w->Bind(wxEVT_LEFT_UP, [this, copia](wxMouseEvent&) { ver_impressoras(this, copia); });
+        }
         m_bambu_contas->Add(card, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
     }
     p->Layout();
@@ -2679,6 +3026,7 @@ void StudioMochilaPanel::mostrar_detalhes()
     } else if (it.situacao == "erro") {
         sit = "Com erro";
         m_det_situacao->SetForegroundColour(VERMELHO);
+        vivo = "Por quê: " + explicar_erro(it.erro) + (it.erro.empty() ? "" : "\n\nO que a impressora disse: " + it.erro);
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
     } else {
