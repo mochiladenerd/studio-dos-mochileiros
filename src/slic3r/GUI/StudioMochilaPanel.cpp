@@ -268,7 +268,7 @@ public:
         std::string min = m_etapa;
         for (auto& c : min) c = (char) std::tolower((unsigned char) c);
         const bool parou = min.find("storage") != std::string::npos && min.find("sending") == std::string::npos;
-        if (parou || min.find("gcode") != std::string::npos && min.find("fail") != std::string::npos) {
+        if (parou || (min.find("gcode") != std::string::npos && min.find("fail") != std::string::npos)) {
             const std::string id = m_id, erro = m_etapa;
             wxGetApp().CallAfter([id, erro]() { StudioMochilaPanel::marcar(id, "erro", erro); });
         }
