@@ -188,6 +188,8 @@ private:
     // Conexões (1.12.09: cartões; m_bambu_contas guarda os cartões de todas as conexões)
     wxPanel*      m_contas_painel{nullptr};
     wxBoxSizer*   m_bambu_contas{nullptr};
+    std::string   m_conexoes_assinatura;
+    bool          m_conexoes_montadas{false};
     void ligar_anycubic();
     void ligar_impressora();
     void outra_conta_bambu();

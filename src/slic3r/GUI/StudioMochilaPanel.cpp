@@ -12,6 +12,7 @@
 #include <functional>
 #include <regex>
 #include <set>
+#include <map>
 
 #include <wx/button.h>
 #include <wx/checkbox.h>
@@ -2118,6 +2119,25 @@ void StudioMochilaPanel::encher_contas()
         conexoes.push_back(c);
     }
 
+    // 1.12.13: impressora Anycubic lida sem a conta no arquivo (a gravação tinha falhado): mostra a conexão e pede entrar de novo
+    {
+        std::set<std::string> ja;
+        for (const auto& ca : StudioMarcas::contas_anycubic()) ja.insert("Nuvem Anycubic - " + ca.apelido);
+        std::map<std::string, Conexao> soltas;
+        for (const auto& m : marcas_v) {
+            if (m.marca != "Anycubic" || m.de_onde.rfind("Nuvem Anycubic", 0) != 0 || ja.count(m.de_onde)) continue;
+            auto it = soltas.find(m.de_onde);
+            if (it == soltas.end()) {
+                Conexao c{"AC", AZUL, "Anycubic - " + m.de_onde.substr(std::min<size_t>(m.de_onde.size(), 17)),
+                          "Nuvem da Anycubic - neste computador", "Entrar de novo", VERMELHO};
+                c.menu.push_back({"Entrar de novo", [this]() { ligar_anycubic(); }});
+                it = soltas.emplace(m.de_onde, c).first;
+            }
+            it->second.imps.push_back({m.nome, m.modelo, situacao_da_marca(m), m.horas, m.chave});
+        }
+        for (auto& par : soltas) conexoes.push_back(par.second);
+    }
+
     // Outras marcas (cada impressora é uma conexão)
     for (const auto& r : StudioMarcas::na_rede()) {
         std::string sig = r.marca.size() >= 2 ? r.marca.substr(0, 2) : r.marca;
@@ -2148,11 +2168,9 @@ void StudioMochilaPanel::encher_contas()
         assinatura += c.nome + c.sub + c.estado + std::to_string(c.imps.size()) + "|";
         for (const auto& i : c.imps) assinatura += i.situacao + i.horas + ";";
     }
-    static std::string ultima;
-    static bool montado = false;
-    if (montado && assinatura == ultima) return;
-    montado = true;
-    ultima  = assinatura;
+    if (m_conexoes_montadas && assinatura == m_conexoes_assinatura) return;
+    m_conexoes_montadas   = true;
+    m_conexoes_assinatura = assinatura;
 
     wxWindow* p = m_contas_painel;
     p->Freeze();

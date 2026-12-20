@@ -82,12 +82,21 @@ void gravar_tudo(const json& j)
 {
     const fs::path p = arquivo();
     const fs::path tmp = p.string() + ".tmp";
+    std::string texto;
+    try { texto = j.dump(1, ' ', false, json::error_handler_t::replace); } catch (...) { return; }
     {
         boost::nowide::ofstream f(tmp.string());
-        f << j.dump(1);
+        f << texto;
     }
+    // 1.12.13: no Windows o rename por cima falha calado se o arquivo estiver aberto; aí as contas novas sumiam.
     boost::system::error_code ec;
-    fs::rename(tmp, p, ec);
+    for (int i = 0; i < 5; ++i) {
+        fs::rename(tmp, p, ec);
+        if (!ec) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    fs::copy_file(tmp, p, fs::copy_options::overwrite_existing, ec);
+    fs::remove(tmp, ec);
 }
 
 std::string s_de(const json& j, const char* k)
@@ -1084,11 +1093,20 @@ bool comando(const std::string& chave, const std::string& acao, std::string& tex
 // O plug-in da Bambu guarda só uma conta. A cada login guardamos o que ele devolve (build_login_info) e, para trocar,
 // devolvemos esse login a ele. Se o plug-in não aceitar (acesso vencido), o Studio abre o login da Bambu de novo.
 
+// 1.12.13: o plug-in às vezes não devolve o id da conta; aí o nome de usuário serve de identificação
+static std::string uid_da_ativa(NetworkAgent* agente)
+{
+    if (!agente || !agente->is_user_login(BBL_CLOUD_PROVIDER)) return "";
+    std::string uid = agente->get_user_id(BBL_CLOUD_PROVIDER);
+    if (uid.empty()) uid = agente->get_user_name(BBL_CLOUD_PROVIDER);
+    return uid;
+}
+
 std::vector<ContaBambu> contas_bambu()
 {
     std::vector<ContaBambu> v;
     NetworkAgent* agente = wxGetApp().getAgent();
-    const std::string ativa = agente && agente->is_user_login(BBL_CLOUD_PROVIDER) ? agente->get_user_id(BBL_CLOUD_PROVIDER) : "";
+    const std::string ativa = uid_da_ativa(agente);
     std::lock_guard<std::mutex> l(g_trava);
     for (const auto& c : ler_tudo()["bambu"]) {
         ContaBambu b;
@@ -1106,7 +1124,7 @@ void bambu_guardar_a_ativa()
 {
     NetworkAgent* agente = wxGetApp().getAgent();
     if (!agente || !agente->is_user_login(BBL_CLOUD_PROVIDER)) return;
-    const std::string uid = agente->get_user_id(BBL_CLOUD_PROVIDER);
+    const std::string uid = uid_da_ativa(agente);
     if (uid.empty()) return;
     std::string nome = agente->get_user_nickname(BBL_CLOUD_PROVIDER);
     if (nome.empty()) nome = agente->get_user_name(BBL_CLOUD_PROVIDER);
@@ -1138,7 +1156,7 @@ bool bambu_usar(const std::string& uid, std::string& texto)
     if (j.is_object() && j.contains("data")) {
         json pedido = {{"command", "user_login"}, {"data", j["data"]}};
         agente->change_user(pedido.dump(), BBL_CLOUD_PROVIDER);
-        if (agente->is_user_login(BBL_CLOUD_PROVIDER) && agente->get_user_id(BBL_CLOUD_PROVIDER) == uid) {
+        if (agente->is_user_login(BBL_CLOUD_PROVIDER) && uid_da_ativa(agente) == uid) {
             wxGetApp().request_user_login(1, BBL_CLOUD_PROVIDER);
             texto = "Agora a conta ativa é " + nome + ".";
             return true;
