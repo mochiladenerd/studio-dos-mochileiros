@@ -49,6 +49,11 @@ private:
     bool             m_enviando{false};
     std::string      m_erro_portal;
     std::vector<Imp> m_imps_portal, m_imps_local;
+    // 1.12.13 (Hugo 20/12/2026, "deve listar as impressoras do tipo fatiado"): só entram as do modelo do arquivo
+    std::string      m_modelo_id, m_modelo_nome;
+    std::string      m_fora_portal, m_fora_local;
+    int              m_n_fora_portal{0}, m_n_fora_local{0};
+    bool             serve(const std::string& modelo_id, const std::string& modelo_nome) const;
 
     Button*       m_bt_portal{nullptr};
     Button*       m_bt_local{nullptr};

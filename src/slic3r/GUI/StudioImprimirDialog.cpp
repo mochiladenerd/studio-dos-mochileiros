@@ -1,4 +1,7 @@
 #include "StudioImprimirDialog.hpp"
+#include <cctype>
+#include "DeviceCore/DevConfigUtil.h"
+#include "libslic3r/PresetBundle.hpp"
 
 #include <algorithm>
 
@@ -237,16 +240,65 @@ void StudioImprimirDialog::on_dpi_changed(const wxRect&)
     Refresh();
 }
 
+// 1.12.13: "Bambu Lab A1", "Bambu A1" e "A1" são o mesmo modelo; "A1 mini" não.
+static std::string modelo_normalizado(std::string s)
+{
+    std::string r;
+    for (char ch : s)
+        if (std::isalnum(static_cast<unsigned char>(ch))) r += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    for (const char* marca : {"bambulab", "bambu", "anycubic", "creality", "flashforge", "snapmaker", "elegoo", "prusa", "wondermaker"}) {
+        const std::string m(marca);
+        if (r.rfind(m, 0) == 0) { r = r.substr(m.size()); break; }
+    }
+    return r;
+}
+
+// Sem o modelo da impressora (outras marcas), basta a marca bater com a do arquivo.
+static bool da_mesma_marca(const std::string& modelo_do_arquivo, const std::string& marca)
+{
+    std::string a, b;
+    for (char ch : modelo_do_arquivo) if (std::isalnum(static_cast<unsigned char>(ch))) a += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    for (char ch : marca) if (std::isalnum(static_cast<unsigned char>(ch))) b += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return a.empty() || b.empty() || a.rfind(b, 0) == 0;
+}
+
+// Serve para o arquivo fatiado: o mesmo modelo (pelo código da Bambu ou pelo nome). Sem modelo conhecido, serve.
+bool StudioImprimirDialog::serve(const std::string& modelo_id, const std::string& modelo_nome) const
+{
+    if (!m_modelo_id.empty() && !modelo_id.empty()) return modelo_id == m_modelo_id;
+    if (m_modelo_nome.empty() || modelo_nome.empty()) return true;
+    return modelo_normalizado(modelo_nome) == modelo_normalizado(m_modelo_nome);
+}
+
 // As deste computador: Bambu da conta ligada e da rede (sem as do portal) e as outras marcas.
 void StudioImprimirDialog::montar_local()
 {
     m_imps_local.clear();
+    m_fora_local.clear();
+    m_n_fora_local = 0;
+    if (PresetBundle* pb = wxGetApp().preset_bundle) {
+        Preset& pr    = pb->printers.get_edited_preset();
+        m_modelo_id   = pr.get_printer_type(pb);
+        m_modelo_nome = pr.config.has("printer_model") ? pr.config.opt_string("printer_model") : "";
+        if (!m_modelo_id.empty()) {
+            std::string n;
+            try { n = DevPrinterConfigUtil::get_printer_display_name(m_modelo_id); } catch (...) {}
+            if (!n.empty()) m_modelo_nome = n;
+        }
+    }
     if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
         std::vector<MachineObject*> v;
         for (auto& par : dev->get_my_machine_list())
             if (par.second && !par.second->studio_do_portal && !StudioHoras::oculta(par.second->get_dev_id())) v.push_back(par.second);
         std::sort(v.begin(), v.end(), [](MachineObject* a, MachineObject* b) { return a->get_dev_name() < b->get_dev_name(); });
         for (MachineObject* obj : v) {
+            std::string nome_modelo;
+            try { if (!obj->printer_type.empty()) nome_modelo = DevPrinterConfigUtil::get_printer_display_name(obj->printer_type); } catch (...) {}
+            if (!serve(obj->printer_type, nome_modelo.empty() ? std::string() : nome_modelo)) {
+                ++m_n_fora_local;
+                m_fora_local += "\n" + (obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name());
+                continue;
+            }
             std::string sit = !obj->is_online() ? "desligada" : obj->is_in_printing() ? "imprimindo" : "livre";
             const std::string n = obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name();
             m_imps_local.push_back({obj->get_dev_id(), n + " - Bambu Lab" + (obj->studio_tambem_no_portal ? " (também no portal)" : "") +
@@ -254,7 +306,10 @@ void StudioImprimirDialog::montar_local()
         }
     }
     for (const auto& m : StudioMarcas::impressoras())
-        if (!StudioHoras::oculta(m.chave))
+        if (!StudioHoras::oculta(m.chave) && !(m.modelo.empty() ? da_mesma_marca(m_modelo_nome, m.marca) : serve("", m.marca + " " + m.modelo))) {
+            ++m_n_fora_local;
+            m_fora_local += "\n" + m.nome + " (" + m.marca + (m.modelo.empty() ? "" : " " + m.modelo) + ")";
+        } else if (!StudioHoras::oculta(m.chave))
             m_imps_local.push_back({m.chave, m.nome + " - " + m.marca + " - " + m.situacao, m.situacao, m.situacao == "livre"});
 }
 
@@ -265,6 +320,8 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
     try { j = json::parse(corpo); } catch (...) { j = json::object(); }
     m_pode = j.is_object() && j.value("pode", false);
     m_imps_portal.clear();
+    m_fora_portal.clear();
+    m_n_fora_portal = 0;
     if (!m_pode) {
         m_erro_portal = texto_de(j, "texto");
         if (m_erro_portal.empty()) m_erro_portal = "Imprimir pelo portal é da Fábrica: a conta escolhida ao entrar não tem a Fila da Farm.";
@@ -274,6 +331,11 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
             const std::string sit = situacao_do_portal(texto_de(x, "estado"), x.value("online", false));
             const std::string modelo = texto_de(x, "modelo");
             if (StudioHoras::oculta(texto_de(x, "chave"))) continue;
+            if (!serve(texto_de(x, "modelo_id"), modelo)) {
+                ++m_n_fora_portal;
+                m_fora_portal += "\n" + texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")");
+                continue;
+            }
             m_imps_portal.push_back({texto_de(x, "chave"),
                                      texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")") + " - " + sit, sit,
                                      sit == "livre"});
@@ -299,7 +361,9 @@ void StudioImprimirDialog::encher()
         if (!m_chegou)
             m_imp->Append(tx("Buscando as impressoras do portal..."));
         else if (m_imps_portal.empty())
-            m_imp->Append(tx(m_pode ? "Nenhuma impressora na Fila da Farm." : "Sem o portal agora."));
+            m_imp->Append(tx(!m_pode ? "Sem o portal agora."
+                             : m_n_fora_portal ? "Nenhuma impressora " + m_modelo_nome + " na Fila da Farm."
+                                               : "Nenhuma impressora na Fila da Farm."));
         else
             for (const Imp& i : m_imps_portal) m_imp->Append(tx(i.nome));
         m_como->Append(tx("Imprimir agora nesta impressora"));
@@ -308,7 +372,8 @@ void StudioImprimirDialog::encher()
         m_como->Append(tx("Juntar a uma ordem aberta..."));
     } else {
         if (m_imps_local.empty())
-            m_imp->Append(tx("Nenhuma impressora deste computador ligada."));
+            m_imp->Append(tx(m_n_fora_local ? "Nenhuma impressora " + m_modelo_nome + " deste computador."
+                                            : "Nenhuma impressora deste computador ligada."));
         else
             for (const Imp& i : m_imps_local) m_imp->Append(tx(i.nome));
         m_como->Append(tx("Mandar agora"));
@@ -316,6 +381,12 @@ void StudioImprimirDialog::encher()
     }
     m_imp->SetSelection(0);
     m_como->SetSelection(0);
+    // 1.12.13: as que ficaram de fora por serem de outro modelo aparecem ao parar o mouse na lista
+    const int         n_fora = m_portal ? m_n_fora_portal : m_n_fora_local;
+    const std::string fora   = m_portal ? m_fora_portal : m_fora_local;
+    m_imp->SetToolTip(n_fora ? tx("Só as " + m_modelo_nome + ", o modelo deste arquivo. " + std::to_string(n_fora) +
+                                  " não servem:" + fora)
+                             : tx("Impressoras " + m_modelo_nome));
     atualizar();
 }
 
