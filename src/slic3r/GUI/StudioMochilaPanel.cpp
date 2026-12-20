@@ -1,4 +1,5 @@
 #include "StudioMochilaPanel.hpp"
+#include "WebUserLoginDialog.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -81,6 +82,7 @@ namespace Slic3r { namespace GUI {
 
 using json = nlohmann::json;
 namespace fs = boost::filesystem;
+static void abrir_login_de_outra_conta_bambu();
 
 wxDEFINE_EVENT(EVT_STUDIO_FILA_ENVIADA, wxCommandEvent);
 
@@ -1954,7 +1956,9 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Cores no mesmo jeito do Imprimir placa do Orca (1.12.12)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"
+                                                   "• As impressoras da conta Bambu aparecem na conexão dela (1.12.13)\n"
+                                                   "• Cores no mesmo jeito do Imprimir placa do Orca (1.12.12)\n"
                                                    "• Origem antes da impressora e a lista de A a Z (1.12.12)\n"
                                                    "• Rolos da AMS também pela Farm nas impressoras que estão no portal (1.12.12)\n"
                                                    "• Mandar para a impressora no molde do Imprimir placa, com os rolos da AMS\n"
@@ -2072,10 +2076,7 @@ void StudioMochilaPanel::encher_contas()
                 std::string texto;
                 if (!StudioMarcas::bambu_usar(uid, texto)) {
                     MessageDialog(wxGetApp().mainframe, tx(texto), tx("Conta Bambu Lab"), wxOK).ShowModal();
-                    wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
-                    auto* tm = new wxTimer();
-                    tm->Bind(wxEVT_TIMER, [tm](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); tm->Stop(); });
-                    tm->StartOnce(1500);
+                    abrir_login_de_outra_conta_bambu();
                 }
                 StudioMochilaPanel::avisar();
             }});
@@ -2230,6 +2231,26 @@ void StudioMochilaPanel::encher_contas()
     FitInside();
 }
 
+// 1.12.13 (Hugo 20/12/2026, "aceitou apenas uma conta"): sai da conta Bambu ativa, espera o plug-in terminar de
+// sair (até 10 s) e abre o login da Bambu sem a sessão guardada, para dar para entrar em outra conta.
+static void abrir_login_de_outra_conta_bambu()
+{
+    StudioMarcas::bambu_guardar_a_ativa();
+    wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
+    auto* t = new wxTimer();
+    auto voltas = std::make_shared<int>(0);
+    t->Bind(wxEVT_TIMER, [t, voltas](wxTimerEvent&) {
+        NetworkAgent* a = wxGetApp().getAgent();
+        if (a && a->is_user_login(BBL_CLOUD_PROVIDER) && ++*voltas < 20) return;
+        t->Stop();
+        ZUserLogin::s_studio_limpar_sessao = true;
+        wxGetApp().studio_ligar_conta_bambu();
+        ZUserLogin::s_studio_limpar_sessao = false;
+        StudioMochilaPanel::avisar();
+    });
+    t->Start(500);
+}
+
 void StudioMochilaPanel::outra_conta_bambu()
 {
     // Guarda o login da conta ativa para trocar de volta depois e abre o login da Bambu para a outra.
@@ -2239,10 +2260,7 @@ void StudioMochilaPanel::outra_conta_bambu()
                       tx("Outra conta Bambu Lab"), wxOK | wxCANCEL);
     dlg.SetButtonLabel(wxID_OK, tx("Entrar em outra conta"));
     if (dlg.ShowModal() != wxID_OK) return;
-    wxGetApp().request_user_logout(BBL_CLOUD_PROVIDER, true);
-    auto* t = new wxTimer();
-    t->Bind(wxEVT_TIMER, [t](wxTimerEvent&) { wxGetApp().studio_ligar_conta_bambu(); t->Stop(); });
-    t->StartOnce(1500);
+    abrir_login_de_outra_conta_bambu();
 }
 
 void StudioMochilaPanel::ligar_anycubic()

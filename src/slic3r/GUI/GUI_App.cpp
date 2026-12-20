@@ -5436,6 +5436,10 @@ std::string GUI_App::get_printer_cloud_provider() const
 // Mochileiros (sem a da Bambu) recebe a lista da nossa nuvem, que traz as impressoras da Farm com o estado.
 std::string GUI_App::studio_nuvem_das_impressoras(const std::string& agent_id) const
 {
+    // 1.12.13: com a conta Bambu ligada, a lista vem sempre da Bambu (juntada com a do portal), qualquer que seja
+    // o perfil de impressora escolhido; antes, com um perfil que não era Bambu, as impressoras da conta sumiam.
+    if (m_agent && m_agent->is_user_login(BBL_CLOUD_PROVIDER))
+        return BBL_CLOUD_PROVIDER;
     if (agent_id != BBL_PRINTER_AGENT_ID)
         return ORCA_CLOUD_PROVIDER;
     if (m_agent && !m_agent->is_user_login(BBL_CLOUD_PROVIDER) && m_agent->is_user_login(ORCA_CLOUD_PROVIDER))

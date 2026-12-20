@@ -107,6 +107,8 @@ int ZUserLogin::ensure_loopback_port()
     return port;
 }
 
+bool ZUserLogin::s_studio_limpar_sessao = false;
+
 ZUserLogin::ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent)
     : wxDialog((wxWindow*) (wxGetApp().mainframe), wxID_ANY, "OrcaSlicer"), m_cloud_agent(cloud_agent)
 {
@@ -182,6 +184,14 @@ ZUserLogin::ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent)
         }
         m_browser->Hide();
         m_browser->SetSize(0, 0);
+        if (s_studio_limpar_sessao) {
+            // Apaga os cookies da Bambu e carrega o login de novo, já sem a conta anterior.
+            s_studio_limpar_sessao = false;
+            m_browser->ClearBrowsingData(wxWEBVIEW_BROWSING_DATA_ALL);
+            CallAfter([this]() {
+                if (m_browser) m_browser->LoadURL(TargetUrl);
+            });
+        }
 
         // Connect the webview events
         Bind(wxEVT_WEBVIEW_NAVIGATING, &ZUserLogin::OnNavigationRequest, this, m_browser->GetId());

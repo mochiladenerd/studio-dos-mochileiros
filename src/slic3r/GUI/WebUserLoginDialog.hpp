@@ -41,6 +41,9 @@ class ZUserLogin : public wxDialog
 {
 public:
     explicit ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent);
+    // Studio dos Mochileiros (1.12.13): ao entrar em OUTRA conta Bambu, o navegador do login guardava a sessão da
+    // conta anterior e a Bambu entrava nela de novo sozinha. Ligado, o próximo login começa sem sessão guardada.
+    static bool s_studio_limpar_sessao;
     virtual ~ZUserLogin();
 
     void load_url(wxString &url);
