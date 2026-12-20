@@ -1537,6 +1537,14 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     atualizar();
 }
 
+void StudioMochilaPanel::abrir_conexoes()
+{
+    if (MainFrame* mf = wxGetApp().mainframe)
+        mf->select_tab(wxString(TAB_ID_MOCHILA));
+    if (StudioMochilaPanel* p = aba_aberta().get())
+        p->escolher_aba(1);
+}
+
 void StudioMochilaPanel::escolher_aba(int i)
 {
     if (!m_abas || i < 0 || i >= (int) m_botoes_aba.size()) return;
@@ -1829,13 +1837,37 @@ void ver_impressoras(wxWindow* pai, const Conexao& c)
     lista->Bind(wxEVT_LIST_ITEM_UNCHECKED, [marcar](wxListEvent& e) { marcar(e, false); });
     raiz->Add(lista, 1, wxEXPAND | wxLEFT | wxRIGHT, dlg.FromDIP(14));
     auto* dica = new wxStaticText(&dlg, wxID_ANY, tx("Desmarque Mostrar para esconder uma impressora que você não usa: ela sai da aba Dispositivo, "
-                                                      "do Imprimir placa e das listas de envio deste computador."));
+                                                      "do Imprimir placa e das listas de envio deste computador. Escolha uma do "
+                                                      "portal e toque em Câmeras e comandos (ou dê dois cliques nela)."));
     dica->SetForegroundColour(CINZA);
     dica->Wrap(dlg.FromDIP(800));
     raiz->Add(dica, 0, wxLEFT | wxRIGHT | wxTOP, dlg.FromDIP(14));
     raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxALL, dlg.FromDIP(14));
+    // 1.12.13 (Hugo, 20/12/2026: "vamos deixar tudo junto"): o Câmeras e comandos saiu do Dispositivo e vem para cá.
+    // Abre a impressora escolhida na Fila da Farm (câmeras, pausar, parar, luz); só serve às que vêm do portal.
+    auto* rodape = new wxBoxSizer(wxHORIZONTAL);
     auto* fechar = new wxButton(&dlg, wxID_OK, tx("Fechar"));
-    raiz->Add(fechar, 0, wxLEFT | wxBOTTOM, dlg.FromDIP(14));
+    auto* cameras = botao_laranja(&dlg, "Câmeras e comandos");
+    cameras->SetToolTip(tx("Abre a impressora escolhida na Fila da Farm: câmeras, pausar, continuar, parar e luz. "
+                           "Só para as impressoras do portal."));
+    cameras->Disable();
+    auto do_portal = [chaves](long k) -> MachineObject* {
+        if (k < 0 || k >= (long) chaves.size() || eh_marca(chaves[k])) return nullptr;
+        MachineObject* o = impressora(chaves[k]);
+        return o && !o->studio_codigo.empty() ? o : nullptr;
+    };
+    auto abrir = [do_portal](long k) {
+        if (MachineObject* o = do_portal(k)) wxGetApp().studio_abrir_cameras(o->get_dev_id(), o->studio_camera_url);
+    };
+    lista->Bind(wxEVT_LIST_ITEM_SELECTED, [cameras, do_portal](wxListEvent& e) { cameras->Enable(do_portal(e.GetIndex()) != nullptr); });
+    lista->Bind(wxEVT_LIST_ITEM_DESELECTED, [cameras](wxListEvent&) { cameras->Disable(); });
+    lista->Bind(wxEVT_LIST_ITEM_ACTIVATED, [abrir](wxListEvent& e) { abrir(e.GetIndex()); });
+    cameras->Bind(wxEVT_BUTTON, [lista, abrir](wxCommandEvent&) {
+        abrir(lista->GetNextItem(-1, wxLIST_NEXT_ALL, wxLIST_STATE_SELECTED));
+    });
+    rodape->Add(fechar, 0, wxRIGHT, dlg.FromDIP(8));
+    rodape->Add(cameras, 0);
+    raiz->Add(rodape, 0, wxLEFT | wxBOTTOM, dlg.FromDIP(14));
     dlg.SetSizerAndFit(raiz);
     dlg.CentreOnParent();
     dlg.ShowModal();
@@ -1957,7 +1989,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Dispositivo igual ao do Orca: contas, impressoras na rede e Câmeras e comandos ficam em Conexões (1.12.13)\n"
+                                                   "• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"
                                                    "• As impressoras da conta Bambu aparecem na conexão dela (1.12.13)\n"
                                                    "• Cores no mesmo jeito do Imprimir placa do Orca (1.12.12)\n"
                                                    "• Origem antes da impressora e a lista de A a Z (1.12.12)\n"

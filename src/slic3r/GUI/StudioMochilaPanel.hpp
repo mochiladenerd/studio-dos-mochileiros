@@ -48,6 +48,8 @@ class StudioMochilaPanel : public wxScrolledWindow
 {
 public:
     explicit StudioMochilaPanel(wxWindow* parent);
+    // 1.12.13: abre a aba Mochila de Nerd 3D já em Conexões (a linha do Dispositivo leva para cá)
+    static void abrir_conexoes();
     ~StudioMochilaPanel() override;
 
     // Põe a placa atual (já fatiada) na fila deste computador. Devolve false e avisa quando não deu.

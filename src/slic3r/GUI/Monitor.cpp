@@ -1,5 +1,6 @@
 #include <functional>
 #include "Tab.hpp"
+#include "StudioMochilaPanel.hpp"
 #include "libslic3r/Model.hpp"
 #include "libslic3r/AppConfig.hpp"
 #include "slic3r/Utils/bambu_networking.hpp"
@@ -197,51 +198,18 @@ void MonitorPanel::init_tabpanel()
     m_side_tools = new SideTools(this, wxID_ANY);
     wxBoxSizer* sizer_side_tools = new wxBoxSizer(wxVERTICAL);
     sizer_side_tools->Add(m_side_tools, 1, wxEXPAND, 0);
-    // Studio dos Mochileiros (Hugo, 03/12/2026: "ver as câmeras e tal ... as duas se houver"): o Studio não tem a
-    // imagem das impressoras da Farm (a ponte é pela nuvem); o portal tem, com pausar, continuar, parar, luz e
-    // comandos. O botão abre esse modal no navegador. Só aparece para impressora que veio da Farm.
-    m_studio_cameras = new Button(this, wxString::FromUTF8("Câmeras e comandos"));
-    m_studio_cameras->SetStyle(ButtonStyle::Confirm, ButtonType::Window);
-    m_studio_cameras->SetToolTip(wxString::FromUTF8("Abre no navegador a impressora na Fila da Farm: as câmeras, pausar, "
-                                                    "continuar, parar, luz e comandos."));
-    m_studio_cameras->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-        Slic3r::DeviceManager* dev = wxGetApp().getDeviceManager();
-        MachineObject* sel = dev ? dev->get_selected_machine() : nullptr;
-        if (sel && !sel->studio_codigo.empty())
-            wxGetApp().studio_abrir_cameras(sel->get_dev_id(), sel->studio_camera_url);
-    });
-    m_studio_cameras->Hide();
-    sizer_side_tools->Add(m_studio_cameras, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(8));
-    // Studio dos Mochileiros (1.12.03, Hugo 16/12/2026: "conecta com o bambustudio ... pelo studio ... as credenciais
-    // ficam apenas na máquina dele"): liga a conta da Bambu aqui mesmo, sem passar pela tela de integração do portal.
-    // As impressoras dela entram na lista junto com as do portal. Some depois de ligada.
-    m_studio_ligar_bambu = new Button(this, wxString::FromUTF8("+ Ligar conta Bambu Lab"));
-    m_studio_ligar_bambu->SetStyle(ButtonStyle::Confirm, ButtonType::Window);
-    m_studio_ligar_bambu->SetToolTip(wxString::FromUTF8("Entra com a conta da Bambu neste computador. A senha fica só aqui; "
-                                                        "as impressoras dela aparecem junto com as do portal."));
-    m_studio_ligar_bambu->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_ligar_conta_bambu(); });
-    sizer_side_tools->Add(m_studio_ligar_bambu, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-    // 1.12.04: o resto das Contas ligadas do desenho. Com a Bambu ligada aparecem Levar para o portal e Desligar.
-    auto botao = [this, sizer_side_tools](const char* texto, const char* dica, std::function<void()> faz) {
-        auto* b = new Button(this, wxString::FromUTF8(texto));
-        b->SetStyle(ButtonStyle::Regular, ButtonType::Window);
-        b->SetToolTip(wxString::FromUTF8(dica));
-        b->Bind(wxEVT_BUTTON, [faz](wxCommandEvent&) { faz(); });
-        sizer_side_tools->Add(b, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-        return b;
-    };
-    m_studio_levar_bambu = botao("Levar Bambu Lab para o portal",
-                                 "Para quem tem a Fábrica: a conta da Bambu passa a funcionar pelo portal (Fila, Farm e aprovação).",
-                                 [] { wxGetApp().studio_levar_bambu_ao_portal(); });
-    m_studio_desligar_bambu = botao("Desligar conta Bambu Lab", "Tira a conta da Bambu deste computador.",
-                                    [] { wxGetApp().studio_desligar_conta_bambu(); });
-    m_studio_anycubic = botao("+ Ligar conta Anycubic no portal",
-                              "Liga a conta Anycubic no portal (Fábrica); as impressoras dela aparecem na lista pelo portal.",
-                              [] { wxGetApp().studio_ligar_anycubic_no_portal(); });
-    m_studio_na_rede = botao("+ Impressora na rede (IP)", "OctoPrint, PrusaLink, Klipper e outras, pelo endereço na rede.",
-                             [] { wxGetApp().studio_impressora_na_rede(); });
-    m_studio_levar_bambu->Hide();
-    m_studio_desligar_bambu->Hide();
+    // Studio dos Mochileiros 1.12.13 (Hugo, 20/12/2026: "não podemos deixar tudo isso na aba Mochila de Nerd?"): o
+    // Dispositivo volta a ser a tela do Orca. Ligar e desligar contas, levar ao portal, Anycubic, impressora na rede e
+    // Câmeras e comandos ficam na aba Mochila de Nerd 3D › Conexões; aqui só uma linha leva até lá.
+    {
+        auto* ir = new wxStaticText(this, wxID_ANY, wxString::FromUTF8("Contas e impressoras: Mochila de Nerd 3D › Conexões"));
+        ir->SetForegroundColour(wxColour("#F07A10"));
+        ir->SetFont(Label::Body_12);
+        ir->SetCursor(wxCursor(wxCURSOR_HAND));
+        ir->SetToolTip(wxString::FromUTF8("Ligar contas Bambu e Anycubic, impressoras na rede, levar ao portal e as câmeras."));
+        ir->Bind(wxEVT_LEFT_UP, [](wxMouseEvent&) { StudioMochilaPanel::abrir_conexoes(); });
+        sizer_side_tools->Add(ir, 0, wxLEFT | wxRIGHT | wxTOP | wxBOTTOM, FromDIP(10));
+    }
     m_tabpanel             = new Tabbook(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, sizer_side_tools, wxNB_LEFT | wxTAB_TRAVERSAL | wxNB_NOPAGETHEME);
     m_side_tools->set_table_panel(m_tabpanel);
     m_tabpanel->SetBackgroundColour(wxColour("#FEFFFF"));
@@ -437,22 +405,6 @@ void MonitorPanel::update_all()
     // e as imagens da câmera pelo portal, no lugar do player da Bambu (que precisa do plugin de rede dela)
     if (m_status_info_panel)
         m_status_info_panel->studio_camera_da_farm(obj && !obj->studio_codigo.empty() ? obj->get_dev_id() : std::string());
-    if (m_studio_ligar_bambu) {
-        const bool mostrar = !(m_agent && m_agent->is_user_login(BBL_CLOUD_PROVIDER));
-        if (m_studio_ligar_bambu->IsShown() != mostrar) {
-            m_studio_ligar_bambu->Show(mostrar);
-            if (m_studio_levar_bambu)
-                m_studio_levar_bambu->Show(!mostrar);
-            if (m_studio_desligar_bambu)
-                m_studio_desligar_bambu->Show(!mostrar);
-            Layout();
-        }
-    }
-    if (m_studio_cameras && m_studio_cameras->IsShown() != (obj && !obj->studio_codigo.empty())) {
-        m_studio_cameras->Show(obj && !obj->studio_codigo.empty());
-        m_studio_cameras->GetParent()->Layout();
-        m_tabpanel->Layout();
-    }
 
     if (!obj) {
         show_status((int)MONITOR_NO_PRINTER);
