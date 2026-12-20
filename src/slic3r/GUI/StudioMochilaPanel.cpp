@@ -1989,7 +1989,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Dispositivo igual ao do Orca: contas, impressoras na rede e Câmeras e comandos ficam em Conexões (1.12.13)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Entrar em outra conta Bambu Lab não fecha mais o Studio (1.12.14)\n"
+                                                   "• Dispositivo igual ao do Orca: contas, impressoras na rede e Câmeras e comandos ficam em Conexões (1.12.13)\n"
                                                    "• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"
                                                    "• As impressoras da conta Bambu aparecem na conexão dela (1.12.13)\n"
                                                    "• Cores no mesmo jeito do Imprimir placa do Orca (1.12.12)\n"
@@ -2294,10 +2295,15 @@ static void abrir_login_de_outra_conta_bambu()
         NetworkAgent* a = wxGetApp().getAgent();
         if (a && a->is_user_login(BBL_CLOUD_PROVIDER) && ++*voltas < 20) return;
         t->Stop();
-        ZUserLogin::s_studio_limpar_sessao = true;
-        wxGetApp().studio_ligar_conta_bambu();
-        ZUserLogin::s_studio_limpar_sessao = false;
-        StudioMochilaPanel::avisar();
+        // 1.12.14: o login abre fora do evento do relógio (uma janela modal dentro dele fechava o Studio) e o relógio
+        // é apagado depois.
+        wxGetApp().CallAfter([t]() {
+            delete t;
+            ZUserLogin::s_studio_limpar_sessao = true;
+            wxGetApp().studio_ligar_conta_bambu();
+            ZUserLogin::s_studio_limpar_sessao = false;
+            StudioMochilaPanel::avisar();
+        });
     });
     t->Start(500);
 }

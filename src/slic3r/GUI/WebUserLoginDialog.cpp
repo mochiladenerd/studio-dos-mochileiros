@@ -184,13 +184,11 @@ ZUserLogin::ZUserLogin(std::shared_ptr<ICloudServiceAgent> cloud_agent)
         }
         m_browser->Hide();
         m_browser->SetSize(0, 0);
+        // Studio 1.12.14: apagar os cookies aqui fechava o Studio no Windows (o WebView2 ainda não estava pronto logo
+        // depois de criado). Agora só marca; apaga quando a primeira página terminar de carregar (OnDocumentLoaded).
         if (s_studio_limpar_sessao) {
-            // Apaga os cookies da Bambu e carrega o login de novo, já sem a conta anterior.
             s_studio_limpar_sessao = false;
-            m_browser->ClearBrowsingData(wxWEBVIEW_BROWSING_DATA_ALL);
-            CallAfter([this]() {
-                if (m_browser) m_browser->LoadURL(TargetUrl);
-            });
+            m_studio_limpar = true;
         }
 
         // Connect the webview events
@@ -301,6 +299,15 @@ void ZUserLogin::OnNavigationComplete(wxWebViewEvent &evt)
  */
 void ZUserLogin::OnDocumentLoaded(wxWebViewEvent &evt)
 {
+    // Entrar em outra conta Bambu: com o navegador já pronto, apaga a sessão da conta anterior e carrega o login de novo.
+    if (m_studio_limpar && m_browser) {
+        m_studio_limpar = false;
+        m_browser->ClearBrowsingData(wxWEBVIEW_BROWSING_DATA_ALL);
+        CallAfter([this]() {
+            if (m_browser) m_browser->LoadURL(TargetUrl);
+        });
+        return;
+    }
     // Only notify if the document is the main frame, not a subframe
     wxString tmpUrl = evt.GetURL();
     std::string strHost = m_cloud_agent->get_cloud_service_host();

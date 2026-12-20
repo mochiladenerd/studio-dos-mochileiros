@@ -67,6 +67,7 @@ public:
     void RunScript(const wxString &javascript);
 
     bool m_networkOk;
+    bool m_studio_limpar{false};   // Studio 1.12.14: apagar a sessão da Bambu quando a página carregar
     bool ShowErrorPage();
 
     bool run();
