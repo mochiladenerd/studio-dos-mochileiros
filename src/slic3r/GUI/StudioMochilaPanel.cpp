@@ -837,9 +837,10 @@ public:
         m_titulo_cores->SetFont(m_titulo_cores->GetFont().Bold());
         lt->Add(m_titulo_cores, 0, wxALIGN_CENTER_VERTICAL);
         lt->AddStretchSpacer();
-        m_atualizar = new wxStaticText(this, wxID_ANY, tx("⟳ Atualizar os rolos"));
+        m_atualizar = new wxStaticText(this, wxID_ANY, tx("Atualizar os rolos"));
         m_atualizar->SetForegroundColour(LARANJA);
         m_atualizar->SetCursor(wxCursor(wxCURSOR_HAND));
+        m_atualizar->SetMinSize(wxSize(m_atualizar->GetTextExtent(m_atualizar->GetLabel()).x + FromDIP(12), -1));
         m_atualizar->Bind(wxEVT_LEFT_UP, [this](wxMouseEvent&) { ler_rolos(true); });
         lt->Add(m_atualizar, 0, wxALIGN_CENTER_VERTICAL);
         meio->Add(lt, 0, wxEXPAND | wxTOP, FromDIP(14));
@@ -1122,9 +1123,14 @@ private:
         const bool portal = chave.rfind("PORT:", 0) == 0;
         MachineObject* obj = impressora(portal ? chave.substr(5) : chave);
         if (!obj) { montar_cores(); return; }
-        if (portal || (obj->studio_tambem_no_portal && !obj->studio_codigo.empty() && !obj->is_online()))
+        // 1.12.12: a impressora da conta Bambu que também está no portal pede os rolos aos dois ao mesmo tempo. A nuvem
+        // da Bambu às vezes demora ou não manda o estado completo (Hugo viu a A201 parada em "Conectando..."); a Farm
+        // já tem a AMS dela e responde em 1-2 s.
+        const bool farm_tambem = obj->studio_tambem_no_portal && !obj->studio_codigo.empty();
+        if (portal || farm_tambem)
             wxGetApp().studio_estado_da_farm(obj->get_dev_id());
-        else if (DeviceManager* dev = wxGetApp().getDeviceManager()) {
+        DeviceManager* dev = wxGetApp().getDeviceManager();
+        if (dev && !portal && !(farm_tambem && !obj->is_online())) {
             if (de_novo && dev->get_selected_machine() != obj) dev->set_selected_machine(obj->get_dev_id());
             obj->command_request_push_all(true);
         }
@@ -1140,9 +1146,11 @@ private:
         const bool portal = chave.rfind("PORT:", 0) == 0;
         MachineObject* obj = impressora(portal ? chave.substr(5) : chave);
         if (!obj) { m_timer.Stop(); m_carregando = false; montar_cores(); return; }
-        if (portal && m_tentativas % 3 == 0) wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+        const bool farm_tambem = obj->studio_tambem_no_portal && !obj->studio_codigo.empty();
+        if ((portal || farm_tambem) && m_tentativas % 3 == 0) wxGetApp().studio_estado_da_farm(obj->get_dev_id());
+        if (!portal && m_tentativas == 6) obj->command_request_push_all(true);
         const size_t n = bandejas(obj).size();
-        const bool pronto = n > 1 || m_tentativas >= 10 || (m_tentativas >= 4 && !obj->HasAms());
+        const bool pronto = n > 1 || m_tentativas >= 15 || (m_tentativas >= 4 && !obj->HasAms());
         if (pronto) {
             m_timer.Stop();
             m_carregando = false;
@@ -1251,6 +1259,10 @@ private:
             Fit();
             return;
         }
+        // 1.12.12: passou o tempo e a AMS não mandou os rolos: dizer, em vez de ficar só o carretel externo sem explicação
+        if (!m_carregando && obj && obj->HasAms() && m_bandejas.size() <= 1)
+            avisos = "A " + nome_da_impressora(obj) + " não mandou os rolos da AMS. Confira se ela está ligada e toque em "
+                     "Atualizar os rolos.\n" + avisos;
         if (!m_carregando) conferir_rolos(avisos);
     }
 
@@ -1832,7 +1844,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Mandar para a impressora no molde do Imprimir placa, com os rolos da AMS\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Rolos da AMS também pela Farm nas impressoras que estão no portal (1.12.12)\n"
+                                                   "• Mandar para a impressora no molde do Imprimir placa, com os rolos da AMS\n"
                                                    "• Aviso de rolo acabando e de material diferente; o rolo escolhido fica lembrado\n"
                                                    "• Conexões: os botões sempre à vista e o cartão todo abre o Ver impressoras\n"
                                                    "• Ver impressoras com os rolos de cada uma\n"
