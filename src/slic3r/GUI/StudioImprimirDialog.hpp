@@ -22,6 +22,7 @@ class wxChoice;
 class wxSpinCtrl;
 class wxBoxSizer;
 class wxStaticBitmap;
+class wxCheckListBox;
 class Button;
 
 namespace Slic3r { namespace GUI {
@@ -31,8 +32,12 @@ class Plater;
 class StudioImprimirDialog : public DPIDialog
 {
 public:
-    static void abrir(Plater* plater);
-    StudioImprimirDialog(Plater* plater);
+    // 1.12.15 (Hugo, 21/12/2026: "fatiar todas as mesas e mandar de uma vez só"): todas = já abre em Placas: Todas
+    static void abrir(Plater* plater, bool todas = false);
+    StudioImprimirDialog(Plater* plater, bool todas = false);
+    // 1.12.15: a janelinha "Fatiando as placas que faltam" (uma linha por placa), enquanto o Studio fatia o projeto todo
+    static void fatiando(Plater* plater);
+    static void fim_do_fatiando();
 
 protected:
     void on_dpi_changed(const wxRect& suggested_rect) override;
@@ -42,6 +47,20 @@ private:
 
     Plater*          m_plater{nullptr};
     int              m_placa{1};
+    // 1.12.15: as placas com peça, o tempo, as gramas e se já estão fatiadas
+    bool             m_todas{false};
+    std::vector<int> m_placas_idx;
+    std::vector<int> m_tempo_placa;
+    std::vector<double> m_gramas_placa;
+    std::vector<bool> m_fatiada;
+    wxCheckListBox*  m_placas{nullptr};
+    Button*          m_bt_esta{nullptr};
+    Button*          m_bt_todas{nullptr};
+    wxStaticText*    m_nome{nullptr};
+    wxStaticText*    m_resumo{nullptr};
+    std::vector<int> placas_marcadas() const;
+    bool             faltam_fatiar() const;
+    void             trocar_placas(bool todas);
     std::string      m_projeto;
     bool             m_portal{true};
     bool             m_chegou{false};

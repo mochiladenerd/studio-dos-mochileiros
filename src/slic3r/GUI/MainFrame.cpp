@@ -2453,16 +2453,23 @@ wxBoxSizer* MainFrame::create_side_tools()
         Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
             PartPlate* plate = m_plater ? m_plater->get_partplate_list().get_curr_plate() : nullptr;
             if (m_studio_esperar_todas) {
+                const bool para_imprimir = m_studio_modo_pendente == 4;
                 if (StudioOrdemDialog::todas_fatiadas(m_plater)) {
                     m_studio_timer_fatiar->Stop();
                     m_studio_esperar_todas = false;
                     m_studio_modo_pendente = -1;
-                    StudioOrdemDialog::abrir(m_plater, StudioOrdemDialog::Nova, true);
+                    if (para_imprimir) {
+                        StudioImprimirDialog::fim_do_fatiando();
+                        StudioImprimirDialog::abrir(m_plater, true);
+                    } else
+                        StudioOrdemDialog::abrir(m_plater, StudioOrdemDialog::Nova, true);
                 } else if (++m_studio_espera_fatiar > 2400) {   // 20 minutos
                     m_studio_timer_fatiar->Stop();
                     m_studio_esperar_todas = false;
                     m_studio_modo_pendente = -1;
-                }
+                    StudioImprimirDialog::fim_do_fatiando();
+                } else if (para_imprimir)
+                    StudioImprimirDialog::fatiando(m_plater);
             } else if (plate && plate->is_slice_result_ready_for_print()) {
                 m_studio_timer_fatiar->Stop();
                 const int modo = m_studio_modo_pendente;
@@ -5086,6 +5093,17 @@ void MainFrame::studio_abrir_mochila(int modo)
         return;
     PartPlate* plate = m_plater->get_partplate_list().get_curr_plate();
     const bool todas = m_plater->get_preview_canvas3D() && m_plater->get_preview_canvas3D()->is_all_plates_selected();
+    // 1.12.15 (Hugo, 21/12/2026: "fatiar todas as mesas e mandar de uma vez só"): com "todas as placas", o Imprimir como
+    // Mochileiro, o Imprimir agora e a fila deste computador levam todas as placas (fatiando antes as que faltam)
+    if (todas && (modo == 4 || modo == StudioOrdemDialog::Agora || modo == 3)) {
+        if (!StudioOrdemDialog::todas_fatiadas(m_plater))
+            studio_fatiar_tudo_e_abrir(4);
+        else if (modo == 3)
+            StudioMochilaPanel::por_placas_na_fila(m_plater, StudioOrdemDialog::placas_com_peca(m_plater), 1, nullptr, false);
+        else
+            StudioImprimirDialog::abrir(m_plater, true);
+        return;
+    }
     if (todas && modo == StudioOrdemDialog::Nova) {
         // 1.12.07: com "todas as placas" na Pré-visualizar, a Nova ordem leva o projeto todo (cada placa vira uma mesa)
         if (StudioOrdemDialog::todas_fatiadas(m_plater))
@@ -5095,7 +5113,7 @@ void MainFrame::studio_abrir_mochila(int modo)
         return;
     }
     if (todas) {
-        MessageDialog dlg(this, wxString::FromUTF8("Imprimir agora, Juntar e a fila deste computador mandam uma placa só: escolha a placa na Pré-visualizar. Para várias placas, use Nova ordem de serviço."),
+        MessageDialog dlg(this, wxString::FromUTF8("Juntar a uma ordem leva uma placa só: escolha a placa na Pré-visualizar. Para todas as placas, use Imprimir como Mochileiro com Todas."),
                           wxString::FromUTF8("Mochila de Nerd"), wxOK | wxICON_INFORMATION);
         dlg.ShowModal();
         return;
@@ -5117,11 +5135,12 @@ void MainFrame::studio_abrir_mochila(int modo)
 }
 
 // 1.12.07: o "Fatiar todas as placas" da Nova ordem fatia o projeto todo e abre a janela de novo quando terminar.
-void MainFrame::studio_fatiar_tudo_e_abrir()
+void MainFrame::studio_fatiar_tudo_e_abrir(int modo)
 {
     if (!m_plater)
         return;
-    m_studio_modo_pendente = StudioOrdemDialog::Nova;
+    m_studio_modo_pendente = modo < 0 ? (int) StudioOrdemDialog::Nova : modo;
+    if (modo == 4) StudioImprimirDialog::fatiando(m_plater);
     m_studio_esperar_todas = true;
     m_studio_espera_fatiar = 0;
     wxPostEvent(m_plater, SimpleEvent(EVT_GLTOOLBAR_SLICE_ALL));
@@ -5133,7 +5152,11 @@ void MainFrame::studio_fatiar_tudo_e_abrir()
 void MainFrame::studio_acertar_botao()
 {
     if (!m_print_btn) return;
-    const bool ativo = m_print_btn->IsEnabled();
+    bool ativo = m_print_btn->IsEnabled();
+    // 1.12.15: na vista "Todas as Placas" o Orca apaga o Imprimir placa, mas o Imprimir como Mochileiro leva todas
+    if (!ativo && m_plater && m_plater->get_preview_canvas3D() && m_plater->get_preview_canvas3D()->is_all_plates_selected() &&
+        !StudioOrdemDialog::placas_com_peca(m_plater).empty() && !m_plater->is_background_process_slicing())
+        ativo = true;
     if (m_studio_mochila_btn && m_studio_mochila_btn->IsEnabled() != ativo) m_studio_mochila_btn->Enable(ativo);
     if (m_studio_mochila_seta && m_studio_mochila_seta->IsEnabled() != ativo) m_studio_mochila_seta->Enable(ativo);
 }

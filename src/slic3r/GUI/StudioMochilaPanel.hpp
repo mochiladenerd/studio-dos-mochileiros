@@ -56,10 +56,18 @@ public:
     // id_novo: devolve o id do item e não mostra o aviso (o Imprimir como Mochileiro manda em seguida)
     // 1.12.10: quantidade = cópias da mesma placa, que andam juntas (grupo) na fila; ids devolve todas
     static bool por_na_fila(Plater* plater, std::string* id_novo = nullptr, int quantidade = 1, std::vector<std::string>* ids = nullptr);
+    // 1.12.15 (Hugo, 21/12/2026: "fatiar todas as mesas e mandar de uma vez só"): várias placas (já fatiadas) num grupo
+    // só da fila, cada uma com o seu arquivo e as cópias. calado = não mostra o aviso (o Imprimir como Mochileiro manda
+    // em seguida). Devolve false e avisa quando não deu.
+    static bool por_placas_na_fila(Plater* plater, const std::vector<int>& placas, int quantidade, std::vector<std::string>* ids,
+                                   bool calado);
     // 1.12.10: manda itens da fila ao portal numa ordem só (Imprimir agora com as cópias) e acompanha cada mesa
     //   alvo "estas" (na impressora serie) ou "qualquer" (a primeira livre com a cor)
+    // 1.12.15: com arquivo_todas (o projeto todo fatiado), vão todas as placas do grupo numa ordem só; placas_fora tira
+    //   as desmarcadas ("[[2,3]]") e cada mesa da resposta volta para o item da mesma placa.
     static void mandar_ao_portal(const std::vector<std::string>& ids, const std::string& alvo, const std::string& serie,
-                                 std::function<void(bool, std::string)> fim);
+                                 std::function<void(bool, std::string)> fim, const std::string& arquivo_todas = "",
+                                 const std::string& placas_fora = "");
     // 1.12.10: manda um item direto para uma impressora deste computador, sem abrir a janela (cores pela AMS mais perto).
     // Devolve o motivo quando não deu.
     static std::string mandar_direto(const std::string& id, const std::string& chave);
@@ -127,6 +135,7 @@ private:
     wxWindow* montar_versao(wxWindow* pai);
 
     void encher_fila(bool forcar = false);
+    int  placas_do_grupo(const std::string& grupo) const;
     void atualizar_linhas();
     void escolher(const std::string& id);
     void mostrar_detalhes();

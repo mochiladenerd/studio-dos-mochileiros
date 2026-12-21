@@ -5,7 +5,9 @@
 
 #include <algorithm>
 
+#include <wx/checklst.h>
 #include <wx/choice.h>
+#include <wx/gauge.h>
 #include <wx/spinctrl.h>
 #include <wx/image.h>
 #include <wx/sizer.h>
@@ -14,6 +16,7 @@
 #include <wx/stattext.h>
 #include <wx/weakref.h>
 
+#include <boost/filesystem.hpp>
 #include <nlohmann/json.hpp>
 
 #include "GUI.hpp"
@@ -40,6 +43,7 @@
 namespace Slic3r { namespace GUI {
 
 using json = nlohmann::json;
+namespace fs = boost::filesystem;
 
 namespace {
 
@@ -93,14 +97,14 @@ std::string situacao_do_portal(const std::string& estado, bool online)
 
 } // namespace
 
-void StudioImprimirDialog::abrir(Plater* plater)
+void StudioImprimirDialog::abrir(Plater* plater, bool todas)
 {
     if (!plater) return;
-    StudioImprimirDialog dlg(plater);
+    StudioImprimirDialog dlg(plater, todas);
     dlg.ShowModal();
 }
 
-StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
+StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     : DPIDialog(static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY, tx("Imprimir como Mochileiro"), wxDefaultPosition,
                 wxDefaultSize, wxCAPTION | wxCLOSE_BOX)
     , m_plater(plater)
@@ -108,6 +112,27 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
     SetBackgroundColour(*wxWHITE);
     PartPlate* placa = plater->get_partplate_list().get_curr_plate();
     m_placa   = plater->get_partplate_list().get_curr_plate_index() + 1;
+    // 1.12.15: as placas do projeto que têm peça
+    for (int idx : StudioOrdemDialog::placas_com_peca(plater)) {
+        PartPlate* pl = plater->get_partplate_list().get_plate(idx);
+        const bool pronta = pl && pl->is_slice_result_ready_for_print();
+        int t = 0;
+        double g = 0;
+        if (pronta && pl->get_slice_result()) t = (int) pl->get_slice_result()->print_statistics.modes[0].time;
+        if (pronta && pl->fff_print()) g = pl->fff_print()->print_statistics().total_weight;
+        m_placas_idx.push_back(idx);
+        m_tempo_placa.push_back(t);
+        m_gramas_placa.push_back(g);
+        m_fatiada.push_back(pronta);
+    }
+    if (placa == nullptr || placa->empty()) {   // na vista "Todas as Placas" a placa atual pode estar vazia
+        todas = true;
+        if (!m_placas_idx.empty()) {
+            placa   = plater->get_partplate_list().get_plate(m_placas_idx.front());
+            m_placa = m_placas_idx.front() + 1;
+        }
+    }
+    m_todas = todas && m_placas_idx.size() > 1;
     m_projeto = into_u8(plater->get_project_name());
     if (m_projeto.empty()) m_projeto = "placa";
 
@@ -118,9 +143,9 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
     auto* topo = new wxBoxSizer(wxHORIZONTAL);
     topo->Add(new wxStaticBitmap(this, wxID_ANY, miniatura(placa, FromDIP(170))), 0, wxRIGHT, FromDIP(22));
     auto* dir = new wxBoxSizer(wxVERTICAL);
-    auto* nome = new wxStaticText(this, wxID_ANY, tx(m_projeto + "_plate_" + std::to_string(m_placa)));
-    nome->SetFont(Label::Head_16);
-    dir->Add(nome, 0, wxBOTTOM, FromDIP(8));
+    m_nome = new wxStaticText(this, wxID_ANY, tx(m_projeto + "_plate_" + std::to_string(m_placa)));
+    m_nome->SetFont(Label::Head_16);
+    dir->Add(m_nome, 0, wxBOTTOM, FromDIP(8));
     std::string tempo;
     if (placa && placa->get_slice_result()) {
         m_tempo_s = (int) placa->get_slice_result()->print_statistics.modes[0].time;
@@ -129,9 +154,38 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
     m_gramas = plater->get_partplate_list().get_current_fff_print().print_statistics().total_weight;
     char peso[64];
     snprintf(peso, sizeof(peso), "%.2f g", m_gramas);
-    auto* resumo = new wxStaticText(this, wxID_ANY, tx("Tempo: " + tempo + "     Filamento: " + peso));
-    resumo->SetForegroundColour(CINZA);
-    dir->Add(resumo, 0, wxBOTTOM, FromDIP(14));
+    m_resumo = new wxStaticText(this, wxID_ANY, tx("Tempo: " + tempo + "     Filamento: " + peso));
+    m_resumo->SetForegroundColour(CINZA);
+    dir->Add(m_resumo, 0, wxBOTTOM, FromDIP(14));
+
+    // 1.12.15: Placas: Esta placa | Todas, com a lista das placas para desmarcar a que fica para depois
+    if (m_placas_idx.size() > 1) {
+        auto* r_pl = new wxStaticText(this, wxID_ANY, tx("Placas"));
+        r_pl->SetFont(r_pl->GetFont().Bold());
+        dir->Add(r_pl, 0, wxBOTTOM, FromDIP(4));
+        auto* segp = new wxBoxSizer(wxHORIZONTAL);
+        m_bt_esta  = new Button(this, tx("Esta placa (" + std::to_string(m_placa) + ")"));
+        m_bt_todas = new Button(this, tx("Todas (" + std::to_string(m_placas_idx.size()) + ")"));
+        m_bt_esta->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_placas(false); });
+        m_bt_todas->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_placas(true); });
+        segp->Add(m_bt_esta, 0, wxRIGHT, FromDIP(6));
+        segp->Add(m_bt_todas, 0);
+        dir->Add(segp, 0, wxBOTTOM, FromDIP(8));
+        m_placas = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(22) * std::min<int>(6, m_placas_idx.size()) + FromDIP(6)));
+        for (size_t k = 0; k < m_placas_idx.size(); ++k) {
+            std::string l = "Placa " + std::to_string(m_placas_idx[k] + 1);
+            if (m_fatiada[k]) {
+                char g[48];
+                snprintf(g, sizeof(g), " - %.0f g", m_gramas_placa[k]);
+                l += " - " + short_time(get_time_dhms(float(m_tempo_placa[k]))) + (m_gramas_placa[k] > 0 ? g : "");
+            } else
+                l += " - ainda não fatiada";
+            m_placas->Append(tx(l));
+            m_placas->Check((unsigned) k, true);
+        }
+        m_placas->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { atualizar(); });
+        dir->Add(m_placas, 0, wxEXPAND | wxBOTTOM, FromDIP(14));
+    }
 
     auto* onde = new wxStaticText(this, wxID_ANY, tx("Onde imprimir"));
     onde->SetForegroundColour(CINZA);
@@ -228,6 +282,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater)
         m_chegou      = true;
         m_erro_portal = "Entre com a conta dos Mochileiros para imprimir pelo portal.";
     }
+    if (m_placas) trocar_placas(m_todas);
     trocar(m_portal);
     Fit();
     CentreOnParent();
@@ -395,6 +450,20 @@ void StudioImprimirDialog::atualizar()
     const int como = m_como->GetSelection();
     std::string dica, aviso;
     bool pode = !m_enviando;
+    // 1.12.15: com Todas, o tempo e as gramas são a soma das placas marcadas, e cada placa vira uma mesa
+    const std::vector<int> marcadas = placas_marcadas();
+    const int n_placas = m_todas ? (int) marcadas.size() : 1;
+    int    t_base = m_tempo_s;
+    double g_base = m_gramas;
+    if (m_todas) {
+        t_base = 0;
+        g_base = 0;
+        for (size_t k = 0; k < m_placas_idx.size(); ++k)
+            if (std::find(marcadas.begin(), marcadas.end(), m_placas_idx[k]) != marcadas.end()) {
+                t_base += m_tempo_placa[k];
+                g_base += m_gramas_placa[k];
+            }
+    }
     if (m_portal) {
         if (!m_chegou) pode = false;
         if (m_chegou && !m_pode) { aviso = m_erro_portal; pode = false; }
@@ -419,30 +488,35 @@ void StudioImprimirDialog::atualizar()
     }
     // Quantidade: o total e o "dividir entre" (só faz sentido com mais de uma e mandando agora)
     const int qtd = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
+    const int pecas = qtd * n_placas;
     const bool agora = m_portal ? (como == 0 || como == 1) : como == 0;
-    const bool mostra_dividir = qtd > 1 && agora && !(m_portal && como == 1);
+    const bool mostra_dividir = pecas > 1 && agora && !(m_portal && como == 1);
     m_r_dividir->Show(mostra_dividir);
     m_dividir->Show(mostra_dividir);
     m_qtd->Enable(!(m_portal && (como == 2 || como == 3)));
     if (m_portal && (como == 2 || como == 3))
         m_total->SetLabel(tx("As cópias se escolhem na janela da ordem."));
     else {
-        std::string t = std::to_string(qtd) + (qtd == 1 ? " peça" : " peças");
-        if (m_tempo_s > 0) t += " - " + short_time(get_time_dhms(float(m_tempo_s) * qtd)) + " no total";
-        if (m_gramas > 0) {
+        std::string t = m_todas ? std::to_string(n_placas) + " placas" + (qtd > 1 ? " x " + std::to_string(qtd) + " = " + std::to_string(pecas) + " mesas" : "")
+                                : std::to_string(qtd) + (qtd == 1 ? " peça" : " peças");
+        if (t_base > 0) t += " - " + short_time(get_time_dhms(float(t_base) * qtd)) + " no total";
+        if (g_base > 0) {
             char g[48];
-            snprintf(g, sizeof(g), " - %.0f g", m_gramas * qtd);
+            snprintf(g, sizeof(g), " - %.0f g", g_base * qtd);
             t += g;
         }
-        if (qtd > 1) t += "\nVão juntas, num grupo só na fila";
+        if (pecas > 1) t += "\nVão juntas, num grupo só na fila";
         m_total->SetLabel(tx(t));
     }
-    if (qtd > 1 && agora) {
+    if (m_todas) {
+        if (m_portal && como == 2) m_total->SetLabel(tx("As placas e as cópias se escolhem na janela da Nova ordem."));
+    }
+    if (pecas > 1 && agora) {
         const bool livres = !mostra_dividir || m_dividir->GetSelection() == 0;
         if (m_portal)
-            dica = livres ? "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(qtd) + " mesas: a Farm divide entre as "
+            dica = livres ? "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(pecas) + " mesas: a Farm divide entre as "
                             "impressoras livres com a cor e confere a mesa limpa antes de cada uma."
-                          : "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(qtd) + " mesas, todas nesta impressora, "
+                          : "Vira uma ordem só no topo da Fila da Farm com " + std::to_string(pecas) + " mesas, todas nesta impressora, "
                             "uma depois da outra (a Farm espera a mesa limpa entre elas).";
         else
             dica = livres ? "A primeira vai para a impressora escolhida e as outras para as livres do mesmo modelo deste computador; "
@@ -450,6 +524,20 @@ void StudioImprimirDialog::atualizar()
                           : "A primeira vai para a impressora escolhida; as outras ficam na fila, agrupadas, e você manda a próxima "
                             "quando ela terminar e a peça sair da mesa.";
     }
+    // 1.12.15: as travas das várias placas
+    if (m_todas) {
+        if (marcadas.empty()) {
+            pode  = false;
+            aviso = "Marque ao menos uma placa.";
+        } else if (m_portal && como == 3) {
+            pode  = false;
+            aviso = "Juntar a uma ordem leva uma placa só: escolha Esta placa.";
+        } else if (faltam_fatiar())
+            dica = "Algumas placas ainda não foram fatiadas: o Studio fatia todas e abre esta janela de novo, com Todas.";
+    }
+    m_ok->SetLabel(tx(m_todas && !marcadas.empty() && faltam_fatiar() && !(m_portal && como == 2) ? "Fatiar as placas que faltam"
+                      : m_todas && pecas > 1 && agora ? "Imprimir " + std::to_string(pecas) + " mesas"
+                      : m_enviando ? "Mandando..." : "Imprimir como Mochileiro"));
     m_dica->SetLabel(tx(dica));
     m_dica->Wrap(FromDIP(660));
     m_aviso->SetLabel(tx(aviso));
@@ -460,13 +548,139 @@ void StudioImprimirDialog::atualizar()
     Fit();
 }
 
+std::vector<int> StudioImprimirDialog::placas_marcadas() const
+{
+    std::vector<int> v;
+    if (!m_todas || !m_placas) {
+        v.push_back(m_placa - 1);
+        return v;
+    }
+    for (unsigned k = 0; k < m_placas->GetCount() && k < m_placas_idx.size(); ++k)
+        if (m_placas->IsChecked(k)) v.push_back(m_placas_idx[k]);
+    return v;
+}
+
+bool StudioImprimirDialog::faltam_fatiar() const
+{
+    const std::vector<int> v = placas_marcadas();
+    for (size_t k = 0; k < m_placas_idx.size(); ++k)
+        if (!m_fatiada[k] && std::find(v.begin(), v.end(), m_placas_idx[k]) != v.end()) return true;
+    return false;
+}
+
+void StudioImprimirDialog::trocar_placas(bool todas)
+{
+    m_todas = todas && m_placas_idx.size() > 1;
+    if (m_bt_esta) m_bt_esta->SetStyle(m_todas ? ButtonStyle::Regular : ButtonStyle::Confirm, ButtonType::Choice);
+    if (m_bt_todas) m_bt_todas->SetStyle(m_todas ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
+    if (m_placas) m_placas->Show(m_todas);
+    m_nome->SetLabel(tx(m_todas ? m_projeto + " - " + std::to_string(m_placas_idx.size()) + " placas"
+                                : m_projeto + "_plate_" + std::to_string(m_placa)));
+    if (m_todas) {
+        int t = 0;
+        double g = 0;
+        for (size_t k = 0; k < m_placas_idx.size(); ++k) { t += m_tempo_placa[k]; g += m_gramas_placa[k]; }
+        char peso[64];
+        snprintf(peso, sizeof(peso), "%.2f g", g);
+        m_resumo->SetLabel(tx("Tempo: " + short_time(get_time_dhms(float(t))) + "     Filamento: " + peso + "  (as placas fatiadas)"));
+    } else {
+        char peso[64];
+        snprintf(peso, sizeof(peso), "%.2f g", m_gramas);
+        m_resumo->SetLabel(tx("Tempo: " + short_time(get_time_dhms(float(m_tempo_s))) + "     Filamento: " + peso));
+    }
+    atualizar();
+}
+
 void StudioImprimirDialog::confirmar()
 {
     const int como = m_como->GetSelection();
     const int i    = m_imp->GetSelection();
     const int qtd  = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
-    const bool dividir = qtd > 1 && m_dividir->IsShown() && m_dividir->GetSelection() == 0;
+    const std::vector<int> marcadas = placas_marcadas();
+    const int pecas = qtd * (m_todas ? (int) marcadas.size() : 1);
+    const bool dividir = pecas > 1 && m_dividir->IsShown() && m_dividir->GetSelection() == 0;
     Plater* plater = m_plater;
+    // 1.12.15: Todas as placas
+    if (m_todas) {
+        if (m_portal && como == 2) {   // a Nova ordem já sabe levar várias placas
+            EndModal(wxID_OK);
+            wxGetApp().CallAfter([plater]() {
+                if (StudioOrdemDialog::todas_fatiadas(plater))
+                    StudioOrdemDialog::abrir(plater, StudioOrdemDialog::Nova, true);
+                else if (wxGetApp().mainframe)
+                    wxGetApp().mainframe->studio_fatiar_tudo_e_abrir();
+            });
+            return;
+        }
+        if (faltam_fatiar()) {   // fatia o projeto todo e volta aqui, com Todas
+            EndModal(wxID_CANCEL);
+            wxGetApp().CallAfter([]() { if (wxGetApp().mainframe) wxGetApp().mainframe->studio_fatiar_tudo_e_abrir(4); });
+            return;
+        }
+        if (!m_portal) {
+            std::string chave;
+            if (como == 0 && i >= 0 && i < (int) m_imps_local.size()) chave = m_imps_local[i].chave;
+            EndModal(wxID_OK);
+            wxGetApp().CallAfter([plater, como, chave, qtd, dividir, marcadas]() {
+                std::vector<std::string> ids;
+                if (!StudioMochilaPanel::por_placas_na_fila(plater, marcadas, qtd, &ids, como == 0) || ids.empty() || como != 0) return;
+                const std::string r = StudioMochilaPanel::mandar_varias_aqui(ids, chave, dividir);
+                if (!r.empty()) {
+                    MessageDialog dlg(wxGetApp().mainframe, tx(r), tx("Imprimir como Mochileiro"), wxOK | wxICON_INFORMATION);
+                    dlg.ShowModal();
+                }
+            });
+            return;
+        }
+        // Portal, Imprimir agora: o projeto todo fatiado vai numa ordem só; cada placa marcada vira uma mesa
+        std::string alvo = "qualquer", serie;
+        if (como == 0 && i >= 0 && i < (int) m_imps_portal.size() && !dividir) {
+            alvo  = "estas";
+            serie = m_imps_portal[i].chave;
+        }
+        std::vector<std::string> ids;
+        if (!StudioMochilaPanel::por_placas_na_fila(plater, marcadas, qtd, &ids, true) || ids.empty()) return;
+        if (plater->send_gcode(PLATE_ALL_IDX) < 0) {
+            MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), tx("Imprimir como Mochileiro"), wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return;
+        }
+        PrintPrepareData dados;
+        plater->get_print_job_data(&dados);
+        // O projeto todo fica guardado junto da fila enquanto sobe (o arquivo temporário do Orca muda no próximo envio)
+        const std::string todas_3mf = (fs::path(StudioMochilaPanel::pasta()) / (ids.front() + "-todas.gcode.3mf")).string();
+        boost::system::error_code ec;
+        fs::copy_file(dados._3mf_path, fs::path(todas_3mf), fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            MessageDialog dlg(this, tx("Não deu para preparar o arquivo das placas: " + ec.message()), tx("Imprimir como Mochileiro"),
+                              wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return;
+        }
+        std::string fora;
+        for (int idx : m_placas_idx)
+            if (std::find(marcadas.begin(), marcadas.end(), idx) == marcadas.end())
+                fora += (fora.empty() ? "" : ",") + std::to_string(idx + 1);
+        m_enviando = true;
+        atualizar();
+        m_ok->SetLabel(tx("Mandando..."));
+        wxWeakRef<StudioImprimirDialog> eu(this);
+        StudioMochilaPanel::mandar_ao_portal(ids, alvo, serie, [eu, todas_3mf](bool ok, std::string msg) {
+            boost::system::error_code ec2;
+            fs::remove(fs::path(todas_3mf), ec2);
+            wxWindow* pai = eu ? static_cast<wxWindow*>(eu.get()) : static_cast<wxWindow*>(wxGetApp().mainframe);
+            MessageDialog dlg(pai, tx(msg + (ok ? "\n\nAcompanhe cada placa na aba Mochila de Nerd 3D > Fila deste computador." : "")),
+                              tx("Imprimir como Mochileiro"), wxOK | (ok ? wxICON_INFORMATION : wxICON_ERROR));
+            dlg.ShowModal();
+            if (!eu) return;
+            eu->m_enviando = false;
+            if (ok)
+                eu->EndModal(wxID_OK);
+            else
+                eu->atualizar();
+        }, todas_3mf, fora.empty() ? std::string() : "[[" + fora + "]]");
+        return;
+    }
     if (m_portal && (como == 2 || como == 3)) {
         EndModal(wxID_OK);
         wxGetApp().CallAfter([plater, como]() {
@@ -523,6 +737,74 @@ void StudioImprimirDialog::confirmar()
             eu->atualizar();
         }
     });
+}
+
+// ---- 1.12.15: "Fatiando as placas que faltam" -------------------------------------------------------------------
+// Não é modal: o Orca fatia em segundo plano e o temporizador do MainFrame chama fatiando() a cada meio segundo.
+namespace {
+struct Fatiando {
+    wxDialog* dlg{nullptr};
+    std::vector<int> idx;
+    std::vector<wxStaticText*> sit;
+    wxGauge* barra{nullptr};
+};
+Fatiando& o_fatiando() { static Fatiando f; return f; }
+}
+
+void StudioImprimirDialog::fatiando(Plater* plater)
+{
+    if (!plater || !wxGetApp().mainframe) return;
+    Fatiando& f = o_fatiando();
+    PartPlateList& lista = plater->get_partplate_list();
+    if (!f.dlg) {
+        f.idx = StudioOrdemDialog::placas_com_peca(plater);
+        f.sit.clear();
+        f.dlg = new wxDialog(wxGetApp().mainframe, wxID_ANY, tx("Fatiando as placas que faltam"), wxDefaultPosition, wxDefaultSize,
+                             wxCAPTION | wxFRAME_FLOAT_ON_PARENT);
+        f.dlg->SetBackgroundColour(*wxWHITE);
+        auto* raiz = new wxBoxSizer(wxVERTICAL);
+        auto* grade = new wxFlexGridSizer(2, wxSize(f.dlg->FromDIP(30), f.dlg->FromDIP(6)));
+        for (int i : f.idx) {
+            grade->Add(new wxStaticText(f.dlg, wxID_ANY, tx("Placa " + std::to_string(i + 1))), 0, wxALIGN_CENTER_VERTICAL);
+            auto* t = new wxStaticText(f.dlg, wxID_ANY, wxEmptyString);
+            t->SetFont(t->GetFont().Bold());
+            grade->Add(t, 0, wxALIGN_CENTER_VERTICAL);
+            f.sit.push_back(t);
+        }
+        raiz->Add(grade, 0, wxALL, f.dlg->FromDIP(16));
+        f.barra = new wxGauge(f.dlg, wxID_ANY, 100, wxDefaultPosition, wxSize(f.dlg->FromDIP(320), f.dlg->FromDIP(8)));
+        raiz->Add(f.barra, 0, wxEXPAND | wxLEFT | wxRIGHT, f.dlg->FromDIP(16));
+        auto* d = new wxStaticText(f.dlg, wxID_ANY, tx("Quando terminar, a janela Imprimir como Mochileiro abre sozinha com Todas."));
+        d->SetForegroundColour(CINZA);
+        d->Wrap(f.dlg->FromDIP(320));
+        raiz->Add(d, 0, wxALL, f.dlg->FromDIP(16));
+        f.dlg->SetSizerAndFit(raiz);
+        f.dlg->CentreOnParent();
+        f.dlg->Show();
+    }
+    int prontas = 0;
+    bool uma_fatiando = false;
+    for (size_t k = 0; k < f.idx.size() && k < f.sit.size(); ++k) {
+        PartPlate* pl = lista.get_plate(f.idx[k]);
+        std::string t;
+        wxColour c = CINZA;
+        if (pl && pl->is_slice_result_ready_for_print()) { t = "fatiada"; c = wxColour(47, 138, 69); ++prontas; }
+        else if (!uma_fatiando) { t = "fatiando..."; c = LARANJA; uma_fatiando = true; }
+        else t = "na vez";
+        if (f.sit[k]->GetLabel() != tx(t)) { f.sit[k]->SetLabel(tx(t)); f.sit[k]->SetForegroundColour(c); }
+    }
+    if (f.barra && !f.idx.empty()) f.barra->SetValue(prontas * 100 / (int) f.idx.size());
+    f.dlg->Layout();
+}
+
+void StudioImprimirDialog::fim_do_fatiando()
+{
+    Fatiando& f = o_fatiando();
+    if (f.dlg) f.dlg->Destroy();
+    f.dlg   = nullptr;
+    f.barra = nullptr;
+    f.sit.clear();
+    f.idx.clear();
 }
 
 }} // namespace Slic3r::GUI

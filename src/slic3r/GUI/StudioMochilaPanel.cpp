@@ -495,6 +495,11 @@ void StudioMochilaPanel::ler_do_arquivo(Item& it)
     close_zip_reader(&z);
 }
 
+// 1.12.15: o miolo de pôr uma placa na fila (exporta a placa `indice`, guarda o arquivo e cria as cópias). grupo vazio =
+// o grupo nasce aqui quando há mais de uma cópia.
+static bool por_uma_placa_na_fila(Plater* plater, int indice, int quantidade, const std::string& grupo_dado,
+                                  std::vector<StudioMochilaPanel::Item>& novos, std::string& erro);
+
 bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo, int quantidade, std::vector<std::string>* ids)
 {
     quantidade = std::max(1, std::min(quantidade, 200));
@@ -564,6 +569,97 @@ bool StudioMochilaPanel::por_na_fila(Plater* plater, std::string* id_novo, int q
                       tx((quantidade > 1 ? std::to_string(quantidade) + " cópias da placa " : "A placa ") + std::to_string(indice + 1) +
                          " de " + projeto + (quantidade > 1 ? " entraram" : " entrou") + " na fila deste computador. " +
                          "Agora são " + std::to_string(esperando) + " na fila.\n\nPara mandar, abra a aba Mochila de Nerd 3D."),
+                      tx("Fila deste computador"), wxOK | wxICON_INFORMATION);
+    dlg.ShowModal();
+    return true;
+}
+
+static bool por_uma_placa_na_fila(Plater* plater, int indice, int quantidade, const std::string& grupo_dado,
+                                  std::vector<StudioMochilaPanel::Item>& novos, std::string& erro)
+{
+    using Item = StudioMochilaPanel::Item;
+    if (plater->send_gcode(indice) < 0) {
+        erro = "A placa " + std::to_string(indice + 1) + " não está fatiada direito. Fatie de novo.";
+        return false;
+    }
+    PrintPrepareData dados;
+    plater->get_print_job_data(&dados);
+    std::string projeto = into_u8(plater->get_project_name());
+    if (projeto.empty()) projeto = "placa";
+    const std::string id = std::to_string((long long) std::time(nullptr)) + "-" + std::to_string(indice + 1);
+    std::string seguro;
+    for (char c : projeto) seguro += (std::isalnum((unsigned char) c) || c == '-' || c == '_') ? c : '_';
+    if (seguro.size() > 60) seguro.resize(60);
+    const fs::path destino     = fs::path(StudioMochilaPanel::pasta()) / (id + "-" + seguro + ".gcode.3mf");
+    const fs::path destino_cfg = fs::path(StudioMochilaPanel::pasta()) / (id + "-" + seguro + ".config.3mf");
+    boost::system::error_code ec;
+    fs::copy_file(dados._3mf_path, destino, fs::copy_options::overwrite_existing, ec);
+    if (ec) {
+        erro = "Não deu para guardar a placa " + std::to_string(indice + 1) + " na fila: " + ec.message();
+        return false;
+    }
+    Item it;
+    it.id        = id;
+    it.nome      = projeto;
+    it.arquivo   = destino.string();
+    it.criado_em = agora_na_tela();
+    it.placa     = indice + 1;
+    boost::system::error_code ec2;
+    if (!dados._3mf_config_path.empty() && fs::exists(dados._3mf_config_path, ec2)) {
+        fs::copy_file(dados._3mf_config_path, destino_cfg, fs::copy_options::overwrite_existing, ec2);
+        if (!ec2) it.config = destino_cfg.string();
+    }
+    if (PartPlate* placa = plater->get_partplate_list().get_plate(indice))
+        it.mesa = (int) placa->get_bed_type(true);
+    StudioMochilaPanel::ler_do_arquivo(it);
+    it.grupo = grupo_dado.empty() ? (quantidade > 1 ? id : std::string()) : grupo_dado;
+    for (int k = 1; k <= quantidade; ++k) {
+        Item c = it;
+        if (k > 1) c.id = id + "-" + std::to_string(k);
+        novos.push_back(c);
+    }
+    return true;
+}
+
+bool StudioMochilaPanel::por_placas_na_fila(Plater* plater, const std::vector<int>& placas, int quantidade,
+                                            std::vector<std::string>* ids, bool calado)
+{
+    quantidade = std::max(1, std::min(quantidade, 200));
+    if (!plater || placas.empty()) return false;
+    const std::string grupo = (placas.size() > 1 || quantidade > 1)
+                                  ? std::to_string((long long) std::time(nullptr)) + "-g" + std::to_string(placas.front() + 1)
+                                  : std::string();
+    std::vector<Item> novos;
+    std::string erro;
+    for (int idx : placas)
+        if (!por_uma_placa_na_fila(plater, idx, quantidade, grupo, novos, erro)) {
+            // O que já foi copiado não fica largado na pasta
+            boost::system::error_code ec;
+            for (const auto& x : novos) {
+                fs::remove(fs::path(x.arquivo), ec);
+                if (!x.config.empty()) fs::remove(fs::path(x.config), ec);
+            }
+            MessageDialog dlg(wxGetApp().mainframe, tx(erro), tx("Fila deste computador"), wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return false;
+        }
+    auto itens = ler();
+    for (const auto& c : novos) {
+        itens.push_back(c);
+        if (ids) ids->push_back(c.id);
+    }
+    gravar(itens);
+    avisar();
+    if (calado) return true;
+    int esperando = 0;
+    for (const auto& x : itens)
+        if (x.situacao.empty()) ++esperando;
+    std::string o_que = placas.size() > 1 ? std::to_string(placas.size()) + " placas" : "A placa " + std::to_string(placas.front() + 1);
+    if (quantidade > 1) o_que += " (" + std::to_string(quantidade) + " cópias de cada)";
+    MessageDialog dlg(wxGetApp().mainframe,
+                      tx(o_que + " de " + (novos.empty() ? std::string() : novos.front().nome) + (placas.size() > 1 ? " entraram" : " entrou") +
+                         " na fila deste computador, num grupo só. Agora são " + std::to_string(esperando) +
+                         " na fila.\n\nPara mandar, abra a aba Mochila de Nerd 3D."),
                       tx("Fila deste computador"), wxOK | wxICON_INFORMATION);
     dlg.ShowModal();
     return true;
@@ -1989,7 +2085,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Entrar em outra conta Bambu Lab não fecha mais o Studio (1.12.14)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
+                                                     "• Entrar em outra conta Bambu Lab não fecha mais o Studio (1.12.14)\n"
                                                    "• Dispositivo igual ao do Orca: contas, impressoras na rede e Câmeras e comandos ficam em Conexões (1.12.13)\n"
                                                    "• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"
                                                    "• As impressoras da conta Bambu aparecem na conexão dela (1.12.13)\n"
@@ -2626,6 +2723,16 @@ int StudioMochilaPanel::posicao(const std::string& id) const
     return -1;
 }
 
+// 1.12.15: quantas placas diferentes o grupo tem (1 = cópias da mesma placa)
+int StudioMochilaPanel::placas_do_grupo(const std::string& grupo) const
+{
+    if (grupo.empty()) return 1;
+    std::set<int> p;
+    for (const auto& x : m_itens)
+        if (x.grupo == grupo) p.insert(x.placa);
+    return std::max(1, (int) p.size());
+}
+
 // 1.12.10: as cópias do mesmo grupo viram uma unidade só (na ordem em que a primeira aparece).
 std::vector<std::vector<int>> StudioMochilaPanel::unidades() const
 {
@@ -2701,14 +2808,25 @@ void StudioMochilaPanel::encher_fila(bool forcar)
             }
             s->Add(new wxStaticBitmap(ln.painel, wxID_ANY, miniatura(it.png, FromDIP(52))), 0, wxALL, FromDIP(6));
             auto* txt = new wxBoxSizer(wxVERTICAL);
-            auto* nome = new wxStaticText(ln.painel, wxID_ANY, tx(it.nome + " - Placa " + std::to_string(it.placa) +
-                                                                  (copias > 1 ? "  × " + std::to_string(copias) : "")));
+            // 1.12.15: grupo com várias placas mostra "5 placas" (e "× 2" quando há cópias de cada)
+            const int n_placas = copias > 1 ? placas_do_grupo(it.grupo) : 1;
+            const int por_placa = n_placas > 1 ? std::max(1, copias / n_placas) : copias;
+            auto* nome = new wxStaticText(ln.painel, wxID_ANY, tx(it.nome + (n_placas > 1 ? " - " + std::to_string(n_placas) + " placas"
+                                                                                           : " - Placa " + std::to_string(it.placa)) +
+                                                                  (por_placa > 1 ? "  × " + std::to_string(por_placa) : "")));
             nome->SetFont(nome->GetFont().Bold());
             txt->Add(nome);
             std::string l2;
             if (!it.modelo_id.empty()) l2 += nome_do_modelo(it.modelo_id);
-            if (it.tempo_s > 0) l2 += (l2.empty() ? "" : " - ") + tempo_na_tela(it.tempo_s) + (copias > 1 ? " cada" : "");
-            if (it.gramas > 0) l2 += (l2.empty() ? "" : " - ") + gramas_na_tela(it.gramas) + (copias > 1 ? " cada" : "");
+            if (n_placas > 1) {
+                int t = 0; double g = 0;
+                for (const auto& x : m_itens) if (x.grupo == it.grupo) { t += x.tempo_s; g += x.gramas; }
+                if (t > 0) l2 += (l2.empty() ? "" : " - ") + tempo_na_tela(t) + " no total";
+                if (g > 0) l2 += (l2.empty() ? "" : " - ") + gramas_na_tela(g);
+            } else {
+                if (it.tempo_s > 0) l2 += (l2.empty() ? "" : " - ") + tempo_na_tela(it.tempo_s) + (copias > 1 ? " cada" : "");
+                if (it.gramas > 0) l2 += (l2.empty() ? "" : " - ") + gramas_na_tela(it.gramas) + (copias > 1 ? " cada" : "");
+            }
             if (it.lote_portal > 0) l2 += (l2.empty() ? "" : " - ") + std::string("pelo portal");
             if (l2.empty()) l2 = "Entrou em " + it.criado_em;
             auto* linha2 = new wxStaticText(ln.painel, wxID_ANY, tx(l2));
@@ -2756,13 +2874,21 @@ void StudioMochilaPanel::encher_fila(bool forcar)
 
         // A linha de uma cópia dentro do grupo aberto: pequena, com a impressora e a situação
         auto linha_da_copia = [this](const Item& it, int n) {
+            // 1.12.15: no grupo de placas, a linha diz a placa (e a cópia, quando há mais de uma de cada)
+            std::string rotulo = "Peça " + std::to_string(n);
+            if (placas_do_grupo(it.grupo) > 1) {
+                int copia = 0, total = 0;
+                for (const auto& x : m_itens)
+                    if (x.grupo == it.grupo && x.placa == it.placa) { ++total; if (x.id == it.id) copia = total; }
+                rotulo = "Placa " + std::to_string(it.placa) + (total > 1 ? " - cópia " + std::to_string(copia) : "");
+            }
             Linha ln;
             ln.id = it.id;
             ln.copia = true;
             ln.painel = new wxPanel(m_lista, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBORDER_NONE);
             ln.painel->SetBackgroundColour(wxColour(250, 250, 250));
             auto* s = new wxBoxSizer(wxHORIZONTAL);
-            auto* rot = new wxStaticText(ln.painel, wxID_ANY, tx("Peça " + std::to_string(n)));
+            auto* rot = new wxStaticText(ln.painel, wxID_ANY, tx(rotulo));
             rot->SetFont(rot->GetFont().Bold());
             s->Add(rot, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(48));
             ln.impressora = new wxStaticText(ln.painel, wxID_ANY, wxEmptyString);
@@ -3073,7 +3199,9 @@ void StudioMochilaPanel::mostrar_detalhes()
             if (x.grupo == g) copias.push_back(&x);
         if (copias.empty()) { m_escolhido.clear(); mostrar_detalhes(); return; }
         const Item& p = *copias.front();
-        m_det_titulo->SetLabel(tx(p.nome + " - Placa " + std::to_string(p.placa) + "  × " + std::to_string(copias.size())));
+        const int n_placas = placas_do_grupo(g);
+        m_det_titulo->SetLabel(tx(n_placas > 1 ? p.nome + " - " + std::to_string(n_placas) + " placas"
+                                               : p.nome + " - Placa " + std::to_string(p.placa) + "  × " + std::to_string(copias.size())));
         if (m_det_foto_de != p.id) { m_det_foto->SetBitmap(miniatura(p.png, FromDIP(150))); m_det_foto_de = p.id; }
         int feitas = 0, impr = 0, fila = 0, erros = 0, esperando = 0, falta_s = 0;
         std::string recados;
@@ -3098,8 +3226,14 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det_vivo->SetLabel(tx(vivo));
         std::string info;
         if (!p.modelo_id.empty()) info += "Fatiado para: " + nome_do_modelo(p.modelo_id) + "\n";
-        if (p.tempo_s > 0) info += "Cada peça: " + tempo_na_tela(p.tempo_s) + (p.gramas > 0 ? " - " + gramas_na_tela(p.gramas) : "") + "\n";
-        if (p.gramas > 0) info += "Filamento no total: " + gramas_na_tela(p.gramas * copias.size()) + "\n";
+        if (n_placas > 1) {
+            int t = 0; double gr = 0;
+            for (const Item* x : copias) { t += x->tempo_s; gr += x->gramas; }
+            if (t > 0) info += "As " + std::to_string(copias.size()) + " mesas: " + tempo_na_tela(t) + (gr > 0 ? " - " + gramas_na_tela(gr) : "") + "\n";
+        } else {
+            if (p.tempo_s > 0) info += "Cada peça: " + tempo_na_tela(p.tempo_s) + (p.gramas > 0 ? " - " + gramas_na_tela(p.gramas) : "") + "\n";
+            if (p.gramas > 0) info += "Filamento no total: " + gramas_na_tela(p.gramas * copias.size()) + "\n";
+        }
         if (p.lote_portal > 0) info += "Pelo portal, numa ordem só da Fila da Farm\n";
         info += "Entrou na fila em " + p.criado_em + "\n\n";
         int n = 0;
@@ -3107,7 +3241,8 @@ void StudioMochilaPanel::mostrar_detalhes()
             ++n;
             std::string sit = x->situacao.empty() ? "na fila" : x->situacao == "farm" ? situacao_da_farm(*x)
                             : x->situacao == "terminou" ? "feita" : x->situacao == "erro" ? "com erro" : x->situacao;
-            info += "Peça " + std::to_string(n) + ": " + sit + (x->impressora_nome.empty() ? "" : " - " + x->impressora_nome) + "\n";
+            info += (n_placas > 1 ? "Placa " + std::to_string(x->placa) : "Peça " + std::to_string(n)) + ": " + sit +
+                    (x->impressora_nome.empty() ? "" : " - " + x->impressora_nome) + "\n";
         }
         m_det_info->SetLabel(tx(info));
         if (fila > 0 || erros > 0) {
@@ -3365,7 +3500,9 @@ void StudioMochilaPanel::tirar()
                 if (x.situacao.empty()) ++pendentes;
             }
         if (sair.empty()) return;
-        pergunta = "Tirar da fila as " + std::to_string(sair.size()) + " cópias de " + nome + " que não estão imprimindo" +
+        if (placas_do_grupo(g) > 1) nome = nome.substr(0, nome.rfind(" (placa"));
+        pergunta = "Tirar da fila as " + std::to_string(sair.size()) + (placas_do_grupo(g) > 1 ? " mesas de " : " cópias de ") + nome +
+                   " que não estão imprimindo" +
                    (pendentes ? " (" + std::to_string(pendentes) + " ainda não foram)" : "") + "?";
     } else {
         const int i = posicao(m_escolhido);
@@ -3401,7 +3538,8 @@ void StudioMochilaPanel::limpar_mandadas()
 }
 
 void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, const std::string& alvo, const std::string& serie,
-                                          std::function<void(bool, std::string)> fim)
+                                          std::function<void(bool, std::string)> fim, const std::string& arquivo_todas,
+                                          const std::string& placas_fora)
 {
     if (ids.empty()) return;
     auto itens = ler();
@@ -3409,7 +3547,13 @@ void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, c
     for (const auto& x : itens)
         if (x.id == ids.front()) primeiro = &x;
     if (!primeiro) { fim(false, "A placa não está mais na fila deste computador."); return; }
-    const std::string arquivo_3mf = primeiro->arquivo;
+    const std::string arquivo_3mf = arquivo_todas.empty() ? primeiro->arquivo : arquivo_todas;
+    // 1.12.15: no envio de várias placas, as cópias são as de cada placa (o grupo tem placas x cópias itens)
+    std::map<int, int> por_placa;
+    for (const auto& x : itens)
+        if (std::find(ids.begin(), ids.end(), x.id) != ids.end()) ++por_placa[x.placa];
+    int copias = (int) ids.size();
+    if (!arquivo_todas.empty() && !por_placa.empty()) copias = std::max(1, (int) ids.size() / (int) por_placa.size());
     std::string nome = primeiro->nome.empty() ? std::string("placa") : primeiro->nome;
     for (char& c : nome)
         if (c == '/' || c == '\\' || c == ':') c = '-';
@@ -3435,13 +3579,18 @@ void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, c
     gravar(itens);
     avisar();
     std::vector<std::pair<std::string, std::string>> campos;
-    campos.emplace_back("placa", std::to_string(placa));
+    if (arquivo_todas.empty())
+        campos.emplace_back("placa", std::to_string(placa));
+    else if (!placas_fora.empty())
+        campos.emplace_back("placas_fora", placas_fora);
     campos.emplace_back("acao", "agora");
     campos.emplace_back("alvo", alvo == "estas" ? "estas" : "qualquer");
     if (alvo == "estas") campos.emplace_back("impressora", serie);
-    campos.emplace_back("copias", std::to_string(ids.size()));
-    wxGetApp().studio_mandar_ordem_com_corpo(arquivo_3mf, nome + ".3mf", campos, [ids, fim](bool ok, std::string msg, std::string corpo) {
+    campos.emplace_back("copias", std::to_string(copias));
+    const bool varias = !arquivo_todas.empty();
+    wxGetApp().studio_mandar_ordem_com_corpo(arquivo_3mf, nome + ".3mf", campos, [ids, fim, varias](bool ok, std::string msg, std::string corpo) {
         std::vector<int> tarefas;
+        std::vector<std::pair<int, int>> mesas;   // 1.12.15: (mesa, placa), para casar cada placa com a sua mesa
         int lote = 0;
         if (ok) {
             json j = json::parse(corpo, nullptr, false);
@@ -3450,10 +3599,14 @@ void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, c
                 if (j.contains("tarefas") && j["tarefas"].is_array())
                     for (const auto& t : j["tarefas"])
                         if (t.is_number_integer()) tarefas.push_back(t.get<int>());
+                if (j.contains("mesas") && j["mesas"].is_array())
+                    for (const auto& m : j["mesas"])
+                        if (m.is_object()) mesas.emplace_back(m.value("id", 0), m.value("placa", 0));
             }
         }
         auto itens = ler();
         size_t k = 0;
+        std::set<int> usadas;
         for (const auto& id : ids)
             for (auto& x : itens) {
                 if (x.id != id) continue;
@@ -3464,7 +3617,12 @@ void StudioMochilaPanel::mandar_ao_portal(const std::vector<std::string>& ids, c
                 } else {
                     x.situacao      = "farm";
                     x.lote_portal   = lote;
-                    x.tarefa_portal = k < tarefas.size() ? tarefas[k] : 0;
+                    x.tarefa_portal = 0;
+                    if (varias && !mesas.empty()) {
+                        for (const auto& m : mesas)
+                            if (m.second == x.placa && !usadas.count(m.first)) { x.tarefa_portal = m.first; usadas.insert(m.first); break; }
+                    } else
+                        x.tarefa_portal = k < tarefas.size() ? tarefas[k] : 0;
                     x.farm_estado   = "espera";
                     x.farm_msg      = msg;
                     // Portal antigo (sem as mesas na resposta): fica como mandada, sem acompanhar
