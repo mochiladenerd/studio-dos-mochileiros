@@ -239,6 +239,42 @@ std::string situacao_da_impressora(MachineObject* obj)
     if (obj->is_in_printing()) return "Imprimindo " + std::to_string(obj->mc_print_percent) + "%";
     return "Livre";
 }
+bool mesa_com_peca(MachineObject* obj);
+
+// 1.12.18 (Hugo, 21/12/2026): na fila deste computador a impressora que terminou fica "Mesa com peça"
+// até alguém confirmar a mesa limpa, igual à Farm do portal. Mandar direto não passa por aqui.
+// A confirmação fica guardada pela impressão que terminou (subtask), então vale até a próxima.
+static std::string chave_da_mesa(MachineObject* obj)
+{
+    const std::string t = obj->subtask_id_.empty() ? obj->last_subtask_id_ : obj->subtask_id_;
+    return t.empty() ? std::string("sem-tarefa") : t;
+}
+bool mesa_com_peca(MachineObject* obj)
+{
+    if (!obj || !obj->is_online() || obj->is_in_printing()) return false;
+    if (obj->print_status != "FINISH" && obj->print_status != "FAILED") return false;
+    return wxGetApp().app_config->get("studio_mesa_limpa_" + obj->get_dev_id()) != chave_da_mesa(obj);
+}
+void marcar_mesa_limpa(MachineObject* obj)
+{
+    if (!obj) return;
+    wxGetApp().app_config->set("studio_mesa_limpa_" + obj->get_dev_id(), chave_da_mesa(obj));
+    wxGetApp().app_config->save();
+    BOOST_LOG_TRIVIAL(info) << "studio: mesa limpa confirmada " << obj->get_dev_id() << " tarefa=" << chave_da_mesa(obj);
+}
+// Pergunta antes de mandar da fila. Devolve falso quando a pessoa não confirmou.
+static bool confirmar_mesa_limpa(wxWindow* pai, MachineObject* obj)
+{
+    if (!mesa_com_peca(obj)) return true;
+    MessageDialog dlg(pai, tx(nome_da_impressora(obj) + " está com a mesa com peça: a última impressão ainda não foi tirada.\n\n"
+                              "Tire a peça e limpe a mesa antes de mandar a próxima."),
+                      tx("Mesa com peça"), wxYES_NO | wxICON_WARNING);
+    dlg.SetButtonLabel(wxID_YES, tx("✓ Mesa limpa, mandar"));
+    dlg.SetButtonLabel(wxID_NO, tx("Agora não"));
+    if (dlg.ShowModal() != wxID_YES) return false;
+    marcar_mesa_limpa(obj);
+    return true;
+}
 
 // Quem já foi visto imprimindo depois do envio (para saber que terminou quando parar). Só na memória.
 std::set<std::string>& vistos_imprimindo()
@@ -2118,7 +2154,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Na fila deste computador, a impressora que terminou fica Mesa com peça até alguém confirmar ✓ Mesa limpa (1.12.18)\n• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
                                                      "• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
                                                      "• Minha Fábrica na Plataforma de A a Z com o nome do Dispositivo, e a situação real das impressoras deste computador (1.12.16)\n"
                                                      "• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
@@ -3449,6 +3485,12 @@ void StudioMochilaPanel::mandar(const std::string& id_pedido, const std::string&
     }
     StudioMandarDialog dlg(this, item, pref);
     if (dlg.ShowModal() != wxID_OK) return;
+    {
+        const std::string chave = dlg.escolhida();
+        if (DeviceManager* dev = wxGetApp().getDeviceManager())
+            if (MachineObject* obj = dev->get_my_machine(chave))
+                if (!confirmar_mesa_limpa(this, obj)) return;
+    }
     const std::string motivo = dlg.mandar();
     if (!motivo.empty()) {
         MessageDialog m(this, tx(motivo), tx("Mandar para a impressora"), wxOK | wxICON_WARNING);
@@ -3490,14 +3532,17 @@ void StudioMochilaPanel::vigiar()
     const Item& p = m_itens[prox];
     m_perguntando = true;
     if (wxGetApp().mainframe) wxGetApp().mainframe->RequestUserAttention();
-    MessageDialog dlg(this, tx(nome + " terminou.\n\nTire a peça da mesa antes. A próxima da fila é " + p.nome + " (placa " +
-                               std::to_string(p.placa) + ")."),
+    MessageDialog dlg(this, tx(nome + " terminou e está com a mesa com peça.\n\nTire a peça e limpe a mesa. A próxima da fila é " + p.nome +
+                               " (placa " + std::to_string(p.placa) + ")."),
                       tx("Fila deste computador"), wxYES_NO | wxICON_INFORMATION);
-    dlg.SetButtonLabel(wxID_YES, tx("Mandar a próxima"));
+    dlg.SetButtonLabel(wxID_YES, tx("✓ Mesa limpa, mandar a próxima"));
     dlg.SetButtonLabel(wxID_NO, tx("Agora não"));
     const int r = dlg.ShowModal();
     m_perguntando = false;
-    if (r == wxID_YES) mandar(p.id, m_imp_ids[s]);
+    if (r == wxID_YES) {
+        if (obj) marcar_mesa_limpa(obj);
+        mandar(p.id, m_imp_ids[s]);
+    }
 }
 
 // 1.12.10: o arquivo é das cópias todas; só sai da pasta quando nenhuma das que ficam usa
