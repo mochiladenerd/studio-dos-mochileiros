@@ -677,9 +677,11 @@ void StudioMochilaPanel::marcar(const std::string& id, const std::string& situac
     if (id.empty()) return;
     auto itens = ler();
     bool achou = false;
+    std::string impressora;
     for (auto& x : itens)
         if (x.id == id) {
             achou      = true;
+            impressora = x.impressora_nome;
             x.situacao = situacao;
             x.erro     = erro;
             if (situacao == "terminou" || situacao == "erro") x.terminou_em = agora_na_tela();
@@ -687,11 +689,8 @@ void StudioMochilaPanel::marcar(const std::string& id, const std::string& situac
     if (!achou) return;
     gravar(itens);
     avisar();
-    if (situacao == "erro") {
-        MessageDialog dlg(wxGetApp().mainframe, tx("Não deu para mandar para a impressora.\n\n" + erro), tx("Fila deste computador"),
-                          wxOK | wxICON_ERROR);
-        dlg.ShowModal();
-    }
+    if (situacao == "erro")   // 1.12.17: com o botão Mandar o erro para o portal
+        StudioMN::oferecer_erro("Fila deste computador", "Não deu para mandar para a impressora.\n\n" + erro, impressora);
 }
 
 // ---- A janela "Mandar para a impressora" ----
@@ -2098,7 +2097,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n"
+                                                     "• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
                                                      "• Minha Fábrica na Plataforma de A a Z com o nome do Dispositivo, e a situação real das impressoras deste computador (1.12.16)\n"
                                                      "• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
                                                      "• Entrar em outra conta Bambu Lab não fecha mais o Studio (1.12.14)\n"

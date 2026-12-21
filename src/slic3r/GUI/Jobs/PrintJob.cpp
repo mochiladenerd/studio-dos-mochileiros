@@ -36,6 +36,7 @@
 #include "slic3r/GUI/DeviceManager.hpp"
 #include "slic3r/GUI/I18N.hpp"
 #include "slic3r/GUI/Jobs/SendJob.hpp"
+#include "slic3r/GUI/StudioPedidosMN.hpp"
 #include <boost/filesystem.hpp>
 
 namespace fs = boost::filesystem;
@@ -710,6 +711,16 @@ void PrintJob::process(Ctl &ctl)
 
         if (result != BAMBU_NETWORK_ERR_CANCELED) {
             ctl.show_error_info(msg_text, 0, "", "");
+            // Studio 1.12.17: oferece mandar o erro ao portal, com o código da Bambu e a impressora
+            const std::string erro_m = msg_text + " (código " + std::to_string(result) + ")";
+            const std::string erro_d = m_dev_id;
+            wxGetApp().CallAfter([erro_m, erro_d]() {
+                std::string nome = erro_d;
+                if (DeviceManager* dev = wxGetApp().getDeviceManager())
+                    if (MachineObject* obj = dev->get_my_machine(erro_d))
+                        if (!obj->get_dev_name().empty()) nome = obj->get_dev_name();
+                StudioMN::oferecer_erro("Imprimir placa", erro_m, nome);
+            });
         }
 
         BOOST_LOG_TRIVIAL(error) << "print_job: failed, result = " << result;

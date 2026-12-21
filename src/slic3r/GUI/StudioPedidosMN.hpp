@@ -29,6 +29,9 @@ void get(const std::string& caminho, std::function<void(bool, std::string)> fim)
 void post_json(const std::string& caminho, const std::string& corpo, std::function<void(bool, std::string)> fim);
 void post_arquivo(const std::string& caminho, const std::string& arquivo, const std::string& nome_arquivo,
                   const std::vector<std::pair<std::string, std::string>>& campos, std::function<void(bool, std::string)> fim);
+// 1.12.17 (Hugo, 21/12/2026: "quando der erro, carregar uma tela pedindo para enviar a mensagem de erro para o portal"):
+// a janela "Não deu para imprimir" com o botão Mandar o erro para o portal (vai junto o registro do Studio). Uma por vez.
+void oferecer_erro(const std::string& contexto, const std::string& mensagem, const std::string& impressora);
 // "2026-12-28" <-> "28/12/2026"
 std::string data_br(const std::string& iso);
 std::string data_iso(const std::string& br);

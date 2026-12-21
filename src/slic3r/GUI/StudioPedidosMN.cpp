@@ -6,6 +6,7 @@
 #include <regex>
 
 #include <wx/choice.h>
+#include <wx/dialog.h>
 #include <wx/listbox.h>
 #include <wx/menu.h>
 #include <wx/scrolwin.h>
@@ -18,6 +19,9 @@
 #include <wx/weakref.h>
 
 #include <boost/filesystem.hpp>
+#include <boost/nowide/fstream.hpp>
+#include <ctime>
+#include <iterator>
 #include <nlohmann/json.hpp>
 
 #include "GUI.hpp"
@@ -167,6 +171,109 @@ std::string StudioMN::data_iso(const std::string& br)
         return m[3].str() + "-" + mes + "-" + d;
     }
     return "";
+}
+
+// ---- 1.12.17: o erro de envio mandado ao portal -----------------------------------------------------------------
+
+namespace {
+// O fim do registro mais novo do Studio (data_dir()/log/debug_*), para a equipe ver o que aconteceu antes do erro.
+std::string fim_do_registro()
+{
+    namespace fs = boost::filesystem;
+    fs::path pasta = fs::path(data_dir()) / "log";
+    boost::system::error_code ec;
+    if (!fs::is_directory(pasta, ec)) return "";
+    fs::path mais_novo;
+    std::time_t quando = 0;
+    for (fs::directory_iterator it(pasta, ec), fim; !ec && it != fim; it.increment(ec)) {
+        const std::string n = it->path().filename().string();
+        if (n.rfind("debug_", 0) != 0) continue;
+        const std::time_t t = fs::last_write_time(it->path(), ec);
+        if (!ec && t >= quando) { quando = t; mais_novo = it->path(); }
+    }
+    if (mais_novo.empty()) return "";
+    boost::nowide::ifstream f(mais_novo.string(), std::ios::binary);
+    if (!f) return "";
+    f.seekg(0, std::ios::end);
+    const std::streamoff tam = f.tellg();
+    const std::streamoff ini = tam > 120000 ? tam - 120000 : 0;
+    f.seekg(ini);
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return mais_novo.filename().string() + "\n" + s;
+}
+bool s_erro_aberto = false;
+} // namespace
+
+void StudioMN::oferecer_erro(const std::string& contexto, const std::string& mensagem, const std::string& impressora)
+{
+    if (s_erro_aberto || !wxGetApp().mainframe) return;
+    s_erro_aberto = true;
+    wxDialog dlg(wxGetApp().mainframe, wxID_ANY, tx("Não deu para imprimir"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX);
+    dlg.SetBackgroundColour(*wxWHITE);
+    const int b = dlg.FromDIP(18);
+    auto* raiz = new wxBoxSizer(wxVERTICAL);
+    auto* tit = new wxStaticText(&dlg, wxID_ANY, tx("Não deu para imprimir" + (impressora.empty() ? std::string() : " em " + impressora)));
+    tit->SetFont(tit->GetFont().Bold().Scaled(1.25f));
+    raiz->Add(tit, 0, wxALL, b);
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT, b);
+    auto* msg = new wxStaticText(&dlg, wxID_ANY, tx(mensagem));
+    msg->SetFont(msg->GetFont().Bold());
+    msg->Wrap(dlg.FromDIP(520));
+    raiz->Add(msg, 0, wxLEFT | wxRIGHT | wxTOP, b);
+    auto* exp = new wxStaticText(&dlg, wxID_ANY, tx("Mande este erro para a Mochila de Nerd: vai junto o registro do Studio deste computador, e a "
+                                                    "equipe vê o que aconteceu sem precisar de print."));
+    exp->SetForegroundColour(CINZA);
+    exp->Wrap(dlg.FromDIP(520));
+    raiz->Add(exp, 0, wxLEFT | wxRIGHT | wxTOP, b);
+    auto* r = new wxStaticText(&dlg, wxID_ANY, tx("O que você estava fazendo? (se quiser contar)"));
+    r->SetForegroundColour(CINZA);
+    raiz->Add(r, 0, wxLEFT | wxRIGHT | wxTOP, b);
+    auto* com = new wxTextCtrl(&dlg, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(dlg.FromDIP(520), dlg.FromDIP(60)), wxTE_MULTILINE);
+    raiz->Add(com, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, b / 3);
+    auto* estado = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
+    estado->SetForegroundColour(LARANJA);
+    raiz->Add(estado, 0, wxLEFT | wxRIGHT | wxTOP, b);
+    raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, b);
+    auto* bts = new wxBoxSizer(wxHORIZONTAL);
+    auto* mandar = new Button(&dlg, tx("Mandar o erro para o portal"));
+    mandar->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+    auto* fechar = new Button(&dlg, tx("Fechar"));
+    fechar->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+    bts->Add(mandar, 0, wxRIGHT, dlg.FromDIP(8));
+    bts->Add(fechar, 0);
+    raiz->Add(bts, 0, wxALL, b);
+    dlg.SetSizerAndFit(raiz);
+    dlg.CentreOnParent();
+    fechar->Bind(wxEVT_BUTTON, [&dlg](wxCommandEvent&) { dlg.EndModal(wxID_CANCEL); });
+    wxWeakRef<wxDialog> eu(&dlg);
+    mandar->Bind(wxEVT_BUTTON, [eu, mandar, estado, com, contexto, mensagem, impressora](wxCommandEvent&) {
+        mandar->Enable(false);
+        estado->SetLabel(tx("Mandando..."));
+        json corpo = {{"contexto", contexto}, {"mensagem", mensagem}, {"impressora", impressora},
+                      {"versao", GUI_App::studio_versao_na_tela()}, {"sistema", into_u8(wxGetOsDescription())},
+                      {"comentario", into_u8(com->GetValue())}, {"registro", fim_do_registro()}};
+        StudioMN::post_json("/api/v1/erros", corpo.dump(-1, ' ', false, json::error_handler_t::replace), [eu, mandar, estado](bool ok, std::string resp) {
+            if (!eu) return;
+            bool deu = false;
+            std::string texto = resp;
+            if (ok) {
+                try { auto j = json::parse(resp); deu = j.value("ok", false); texto = texto_de(j, "texto"); } catch (...) { texto = "O portal não respondeu do jeito esperado."; }
+            }
+            if (deu) {
+                MessageDialog m(eu.get(), tx(texto.empty() ? "Erro mandado ao portal." : texto), tx("Não deu para imprimir"), wxOK | wxICON_INFORMATION);
+                m.ShowModal();
+                eu->EndModal(wxID_OK);
+                return;
+            }
+            estado->SetLabel(tx(texto.empty() ? "Não deu para mandar agora." : texto));
+            mandar->Enable(true);
+            eu->Layout();
+            eu->Fit();
+        });
+    });
+    wxGetApp().UpdateDlgDarkUI(&dlg);
+    dlg.ShowModal();
+    s_erro_aberto = false;
 }
 
 // ---- A aba "Pedidos na Mochila de Nerd" --------------------------------------------------------------------------
