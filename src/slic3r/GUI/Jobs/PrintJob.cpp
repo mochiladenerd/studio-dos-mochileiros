@@ -712,7 +712,10 @@ void PrintJob::process(Ctl &ctl)
         if (result != BAMBU_NETWORK_ERR_CANCELED) {
             ctl.show_error_info(msg_text, 0, "", "");
             // Studio 1.12.17: oferece mandar o erro ao portal, com o código da Bambu e a impressora
-            const std::string erro_m = msg_text + " (código " + std::to_string(result) + ")";
+            std::string erro_m = msg_text + " (código " + std::to_string(result) + ")";
+            if (result == BAMBU_NETWORK_SIGNED_ERROR)   // Hugo, 21/12/2026: o "Failed to send" com código 0 era este
+                erro_m = "A Bambu recusou a assinatura do envio pela nuvem (código -26). Mande pela Minha Fábrica na Plataforma "
+                         "(Imprimir como Mochileiro) ou pela rede local enquanto isso.";
             const std::string erro_d = m_dev_id;
             wxGetApp().CallAfter([erro_m, erro_d]() {
                 std::string nome = erro_d;
