@@ -23,6 +23,8 @@ class wxSpinCtrl;
 class wxBoxSizer;
 class wxStaticBitmap;
 class wxCheckListBox;
+class wxTextCtrl;
+class wxFlexGridSizer;
 class Button;
 
 namespace Slic3r { namespace GUI {
@@ -76,6 +78,28 @@ private:
 
     Button*       m_bt_portal{nullptr};
     Button*       m_bt_local{nullptr};
+    // 1.12.16 (Hugo, 21/12/2026: "Minha Fábrica na Plataforma, Este computador, Imprimir na Mochila de Nerd"): o 3º jeito
+    // põe o arquivo fatiado num pedido em montagem para a Mochila de Nerd imprimir (StudioPedidosMN)
+    Button*       m_bt_mochila{nullptr};
+    bool          m_mochila{false};
+    wxStaticText* m_r_imp{nullptr};
+    wxStaticText* m_r_como{nullptr};
+    wxBoxSizer*   m_dir{nullptr};
+    wxBoxSizer*   m_caixa_mn{nullptr};
+    wxFlexGridSizer* m_mn_grade{nullptr};
+    wxTextCtrl*   m_mn_recado{nullptr};
+    std::vector<wxChoice*>   m_mn_escolhas;
+    std::vector<std::string> m_mn_fil;      // "Cor 1 - PLA #FFFFFF", uma por filamento do arquivo
+    bool          m_mn_chegou{false}, m_mn_pedido{false}, m_mn_pode{false};
+    std::string   m_mn_texto;
+    std::vector<std::string> m_mn_modelos, m_mn_cores;
+    std::vector<std::pair<int, std::string>> m_mn_montagem;
+    void          trocar_onde(int onde);
+    void          pedir_mochila();
+    void          encher_mochila(const std::string& corpo);
+    void          atualizar_mochila();
+    void          confirmar_mochila();
+    bool          serve_na_mochila() const;
     wxChoice*     m_imp{nullptr};
     wxChoice*     m_como{nullptr};
     // 1.12.10 (Hugo, 19/12/2026: "quando eu mandar imprimir ter a opção de colocar a quantidade"): as cópias andam

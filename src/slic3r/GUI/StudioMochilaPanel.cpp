@@ -1,4 +1,5 @@
 #include "StudioMochilaPanel.hpp"
+#include "StudioPedidosMN.hpp"
 #include "WebUserLoginDialog.hpp"
 
 #include <algorithm>
@@ -1576,8 +1577,10 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     m_abas->AddPage(montar_fila(m_abas), tx("Fila deste computador"), true);
     m_abas->AddPage(montar_contas(m_abas), tx("Conexões"));
     m_abas->AddPage(montar_versao(m_abas), tx("Versão e ajuda"));
-    const char* nomes[] = {"Fila deste computador", "Conexões", "Versão e ajuda"};
-    for (int i = 0; i < 3; ++i) {
+    // 1.12.16: os pedidos para a Mochila de Nerd imprimir (no fim, para Conexões continuar a 2ª: abrir_conexoes)
+    m_abas->AddPage(new StudioPedidosMN(m_abas), tx("Pedidos na Mochila de Nerd"));
+    const char* nomes[] = {"Fila deste computador", "Conexões", "Versão e ajuda", "Pedidos na Mochila de Nerd"};
+    for (int i = 0; i < 4; ++i) {
         auto* aba = new wxPanel(this, wxID_ANY);
         auto* rot = new wxStaticText(aba, wxID_ANY, tx(nomes[i]));
         rot->SetFont(rot->GetFont().Bold().Scaled(1.2f));
@@ -1639,6 +1642,16 @@ void StudioMochilaPanel::abrir_conexoes()
         mf->select_tab(wxString(TAB_ID_MOCHILA));
     if (StudioMochilaPanel* p = aba_aberta().get())
         p->escolher_aba(1);
+}
+
+// 1.12.16: abre a aba Mochila de Nerd 3D já em Pedidos na Mochila de Nerd, mostrando este pedido
+void StudioMochilaPanel::abrir_pedidos(int pedido)
+{
+    if (MainFrame* mf = wxGetApp().mainframe)
+        mf->select_tab(wxString(TAB_ID_MOCHILA));
+    StudioPedidosMN::avisar_que_mudou(pedido);
+    if (StudioMochilaPanel* p = aba_aberta().get())
+        p->escolher_aba(3);
 }
 
 void StudioMochilaPanel::escolher_aba(int i)
@@ -2085,7 +2098,9 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
+                                                     "• Minha Fábrica na Plataforma de A a Z com o nome do Dispositivo, e a situação real das impressoras deste computador (1.12.16)\n"
+                                                     "• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
                                                      "• Entrar em outra conta Bambu Lab não fecha mais o Studio (1.12.14)\n"
                                                    "• Dispositivo igual ao do Orca: contas, impressoras na rede e Câmeras e comandos ficam em Conexões (1.12.13)\n"
                                                    "• Várias contas Bambu Lab: entrar em outra conta sem cair na anterior (1.12.13)\n"

@@ -4,6 +4,9 @@
 #include "libslic3r/PresetBundle.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <functional>
+#include <memory>
 
 #include <wx/checklst.h>
 #include <wx/choice.h>
@@ -14,6 +17,7 @@
 #include <wx/statbmp.h>
 #include <wx/statline.h>
 #include <wx/stattext.h>
+#include <wx/textctrl.h>
 #include <wx/weakref.h>
 
 #include <boost/filesystem.hpp>
@@ -34,6 +38,7 @@
 #include "StudioHoras.hpp"
 #include "StudioMochilaPanel.hpp"
 #include "StudioOrdemDialog.hpp"
+#include "StudioPedidosMN.hpp"
 #include "Widgets/Button.hpp"
 #include "Widgets/Label.hpp"
 #include "libslic3r/AppConfig.hpp"
@@ -92,10 +97,17 @@ std::string situacao_do_portal(const std::string& estado, bool online)
     if (estado == "printing" || estado == "preparing") return "imprimindo";
     if (estado == "finished") return "mesa com peça";
     if (estado == "paused") return "pausada";
+    // 1.12.16 (Hugo, 21/12/2026): "cancelled" é a última que foi cancelada: a impressora está livre
+    if (estado == "cancelled" || estado == "canceled" || estado == "stopped") return "livre";
+    if (estado == "failed" || estado == "error") return "com erro na última";
+    if (estado == "offline") return "desligada";
     return estado.empty() ? "ligada" : estado;
 }
 
 } // namespace
+
+// 1.12.16: a última escolha de "Onde imprimir" nesta sessão (a janela reabre depois de fatiar as placas que faltam)
+static int s_ultimo_onde = -1;
 
 void StudioImprimirDialog::abrir(Plater* plater, bool todas)
 {
@@ -191,26 +203,85 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     onde->SetForegroundColour(CINZA);
     dir->Add(onde, 0, wxBOTTOM, FromDIP(6));
     auto* seg = new wxBoxSizer(wxHORIZONTAL);
-    m_bt_portal = new Button(this, tx("Portal Mochila de Nerd"));
-    m_bt_local  = new Button(this, tx("Este computador"));
-    m_bt_portal->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar(true); });
-    m_bt_local->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar(false); });
+    m_bt_portal  = new Button(this, tx("Minha Fábrica na Plataforma"));
+    m_bt_local   = new Button(this, tx("Este computador"));
+    m_bt_mochila = new Button(this, tx("Imprimir na Mochila de Nerd"));
+    m_bt_portal->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(0); });
+    m_bt_local->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(1); });
+    m_bt_mochila->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(2); });
     seg->Add(m_bt_portal, 0, wxRIGHT, FromDIP(6));
-    seg->Add(m_bt_local, 0);
+    seg->Add(m_bt_local, 0, wxRIGHT, FromDIP(6));
+    seg->Add(m_bt_mochila, 0);
     dir->Add(seg, 0, wxBOTTOM, FromDIP(14));
 
     auto* r_imp = new wxStaticText(this, wxID_ANY, tx("Impressora"));
     r_imp->SetForegroundColour(CINZA);
+    m_r_imp = r_imp;
     dir->Add(r_imp, 0, wxBOTTOM, FromDIP(4));
     m_imp = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     dir->Add(m_imp, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
 
     auto* r_como = new wxStaticText(this, wxID_ANY, tx("Como vai"));
     r_como->SetForegroundColour(CINZA);
+    m_r_como = r_como;
     dir->Add(r_como, 0, wxBOTTOM, FromDIP(4));
     m_como = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_como->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     dir->Add(m_como, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
+
+    // 1.12.16: Imprimir na Mochila de Nerd - a cor de cada filamento do arquivo (a Mochila escolhe o rolo) e um recado
+    m_dir      = dir;
+    m_caixa_mn = new wxBoxSizer(wxVERTICAL);
+    auto* r_cores = new wxStaticText(this, wxID_ANY, tx("Cores"));
+    r_cores->SetForegroundColour(CINZA);
+    m_caixa_mn->Add(r_cores, 0, wxBOTTOM, FromDIP(4));
+    m_mn_grade = new wxFlexGridSizer(2, FromDIP(6), FromDIP(10));
+    m_mn_grade->AddGrowableCol(1);
+    {
+        std::vector<int> exts;
+        PartPlateList& pl = plater->get_partplate_list();
+        std::vector<int> quais = m_todas ? m_placas_idx : std::vector<int>{m_placa - 1};
+        for (int idx : quais)
+            if (PartPlate* pp = pl.get_plate(idx))
+                for (int e : pp->get_extruders())
+                    if (std::find(exts.begin(), exts.end(), e) == exts.end()) exts.push_back(e);
+        std::sort(exts.begin(), exts.end());
+        PresetBundle* pb = wxGetApp().preset_bundle;
+        for (int e : exts) {
+            std::string hex, tipo;
+            if (pb) {
+                if (auto* c = pb->project_config.option<ConfigOptionStrings>("filament_colour"))
+                    if (e - 1 >= 0 && e - 1 < (int) c->values.size()) hex = c->values[e - 1];
+                if (e - 1 >= 0 && e - 1 < (int) pb->filament_presets.size())
+                    if (const Preset* fp = pb->filaments.find_preset(pb->filament_presets[e - 1], false))
+                        if (auto* t = fp->config.option<ConfigOptionStrings>("filament_type")) tipo = t->get_at(0);
+            }
+            const std::string rot = "Cor " + std::to_string(e) + (tipo.empty() ? "" : " - " + tipo) + (hex.empty() ? "" : " " + hex);
+            m_mn_fil.push_back(rot);
+            auto* r = new wxStaticText(this, wxID_ANY, tx(rot));
+            if (hex.size() == 7 && hex[0] == '#') {
+                wxColour cc(tx(hex));
+                if (cc.IsOk()) {
+                    r->SetBackgroundColour(cc);
+                    r->SetForegroundColour((cc.Red() * 299 + cc.Green() * 587 + cc.Blue() * 114) / 1000 > 140 ? *wxBLACK : *wxWHITE);
+                }
+            }
+            m_mn_grade->Add(r, 0, wxALIGN_CENTER_VERTICAL);
+            auto* ch = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(260), -1));
+            ch->Append(tx("Como no arquivo"));
+            ch->SetSelection(0);
+            m_mn_escolhas.push_back(ch);
+            m_mn_grade->Add(ch, 1, wxEXPAND);
+        }
+    }
+    m_caixa_mn->Add(m_mn_grade, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
+    auto* r_rec = new wxStaticText(this, wxID_ANY, tx("Recado para a Mochila de Nerd"));
+    r_rec->SetForegroundColour(CINZA);
+    m_caixa_mn->Add(r_rec, 0, wxBOTTOM, FromDIP(4));
+    m_mn_recado = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(48)), wxTE_MULTILINE);
+    m_mn_recado->SetHint(tx("Acabamento, suporte, algo que precisa saber desta placa..."));
+    m_caixa_mn->Add(m_mn_recado, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
+    dir->Add(m_caixa_mn, 0, wxEXPAND);
 
     // Quantidade e como dividir
     auto* r_qtd = new wxStaticText(this, wxID_ANY, tx("Quantidade"));
@@ -283,7 +354,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
         m_erro_portal = "Entre com a conta dos Mochileiros para imprimir pelo portal.";
     }
     if (m_placas) trocar_placas(m_todas);
-    trocar(m_portal);
+    trocar_onde(s_ultimo_onde >= 0 ? s_ultimo_onde : (m_portal ? 0 : 1));
     Fit();
     CentreOnParent();
     wxGetApp().UpdateDlgDarkUI(this);
@@ -325,6 +396,23 @@ bool StudioImprimirDialog::serve(const std::string& modelo_id, const std::string
     return modelo_normalizado(modelo_nome) == modelo_normalizado(m_modelo_nome);
 }
 
+// 1.12.16 (Hugo, 21/12/2026: todas apareciam "livre"): a situação vem do print_status da impressora (ou do
+// task_status que a conta Bambu manda na lista, quando o Studio ainda não falou com ela).
+static std::string situacao_local(MachineObject* obj)
+{
+    if (!obj->is_online()) return "desligada";
+    std::string st = !obj->print_status.empty() ? obj->print_status : obj->iot_print_status;
+    for (auto& ch : st) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    if (st == "RUNNING" || st == "PREPARE" || st == "SLICING" || obj->is_in_printing()) {
+        const int pc = !obj->print_status.empty() ? obj->mc_print_percent : 0;
+        return pc > 0 ? "imprimindo " + std::to_string(pc) + "%" : "imprimindo";
+    }
+    if (st == "PAUSE") return "pausada";
+    if (st == "FAILED") return "com erro na última";
+    if (st == "FINISH") return "livre (terminou a última)";
+    return "livre";
+}
+
 // As deste computador: Bambu da conta ligada e da rede (sem as do portal) e as outras marcas.
 void StudioImprimirDialog::montar_local()
 {
@@ -354,10 +442,10 @@ void StudioImprimirDialog::montar_local()
                 m_fora_local += "\n" + (obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name());
                 continue;
             }
-            std::string sit = !obj->is_online() ? "desligada" : obj->is_in_printing() ? "imprimindo" : "livre";
+            std::string sit = situacao_local(obj);
             const std::string n = obj->get_dev_name().empty() ? obj->get_dev_id() : obj->get_dev_name();
             m_imps_local.push_back({obj->get_dev_id(), n + " - Bambu Lab" + (obj->studio_tambem_no_portal ? " (também no portal)" : "") +
-                                                       " - " + sit, sit, sit == "livre"});
+                                                       " - " + sit, sit, sit.rfind("livre", 0) == 0});
         }
     }
     for (const auto& m : StudioMarcas::impressoras())
@@ -383,7 +471,9 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
     } else if (j.contains("impressoras") && j["impressoras"].is_array()) {
         for (const auto& x : j["impressoras"]) {
             if (!x.is_object()) continue;
-            const std::string sit = situacao_do_portal(texto_de(x, "estado"), x.value("online", false));
+            std::string sit = situacao_do_portal(texto_de(x, "estado"), x.value("online", false));
+            if (sit == "imprimindo" && x.contains("progresso") && x["progresso"].is_number() && x["progresso"].get<int>() > 0)
+                sit += " " + std::to_string(x["progresso"].get<int>()) + "%";
             const std::string modelo = texto_de(x, "modelo");
             if (StudioHoras::oculta(texto_de(x, "chave"))) continue;
             if (!serve(texto_de(x, "modelo_id"), modelo)) {
@@ -395,16 +485,26 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
                                      texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")") + " - " + sit, sit,
                                      sit == "livre"});
         }
-        std::stable_sort(m_imps_portal.begin(), m_imps_portal.end(), [](const Imp& a, const Imp& b) { return a.livre && !b.livre; });
+        // 1.12.16 (Hugo, 21/12/2026: "tem que listar aqui como na outra aba"): de A a Z, como no Dispositivo
+        std::stable_sort(m_imps_portal.begin(), m_imps_portal.end(), [](const Imp& a, const Imp& b) { return a.nome < b.nome; });
     }
     encher();
 }
 
 void StudioImprimirDialog::trocar(bool portal)
 {
-    m_portal = portal;
-    m_bt_portal->SetStyle(portal ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
-    m_bt_local->SetStyle(portal ? ButtonStyle::Regular : ButtonStyle::Confirm, ButtonType::Choice);
+    trocar_onde(portal ? 0 : 1);
+}
+
+void StudioImprimirDialog::trocar_onde(int onde)
+{
+    s_ultimo_onde = onde;
+    m_portal  = onde == 0;
+    m_mochila = onde == 2;
+    m_bt_portal->SetStyle(onde == 0 ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
+    m_bt_local->SetStyle(onde == 1 ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
+    m_bt_mochila->SetStyle(onde == 2 ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
+    if (m_mochila && !m_mn_pedido) pedir_mochila();
     encher();
 }
 
@@ -412,6 +512,25 @@ void StudioImprimirDialog::encher()
 {
     m_imp->Clear();
     m_como->Clear();
+    m_dir->Show(m_caixa_mn, m_mochila, true);
+    m_r_como->Show(!m_mochila);
+    m_como->Show(!m_mochila);
+    m_r_imp->SetLabel(tx(m_mochila ? "Pedido" : "Impressora"));
+    if (m_mochila) {
+        if (!m_mn_chegou)
+            m_imp->Append(tx("Buscando os pedidos..."));
+        else {
+            m_imp->Append(tx("Começar um pedido novo"));
+            for (const auto& p : m_mn_montagem) m_imp->Append(tx(p.second));
+            if (!m_mn_montagem.empty()) m_imp->SetSelection(1);
+        }
+        if (m_imp->GetSelection() < 0) m_imp->SetSelection(0);
+        m_imp->SetToolTip(tx("O pedido fica em montagem: dá para juntar mais placas antes de enviar para orçamento."));
+        m_como->Append(tx("-"));
+        m_como->SetSelection(0);
+        atualizar();
+        return;
+    }
     if (m_portal) {
         if (!m_chegou)
             m_imp->Append(tx("Buscando as impressoras do portal..."));
@@ -447,6 +566,11 @@ void StudioImprimirDialog::encher()
 
 void StudioImprimirDialog::atualizar()
 {
+    if (m_mochila) {
+        atualizar_mochila();
+        return;
+    }
+    m_imp->Enable(true);
     const int como = m_como->GetSelection();
     std::string dica, aviso;
     bool pode = !m_enviando;
@@ -593,6 +717,10 @@ void StudioImprimirDialog::trocar_placas(bool todas)
 
 void StudioImprimirDialog::confirmar()
 {
+    if (m_mochila) {
+        confirmar_mochila();
+        return;
+    }
     const int como = m_como->GetSelection();
     const int i    = m_imp->GetSelection();
     const int qtd  = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
@@ -805,6 +933,238 @@ void StudioImprimirDialog::fim_do_fatiando()
     f.barra = nullptr;
     f.sit.clear();
     f.idx.clear();
+}
+
+
+// ---- 1.12.16: Imprimir na Mochila de Nerd ------------------------------------------------------------------------
+
+void StudioImprimirDialog::pedir_mochila()
+{
+    m_mn_pedido = true;
+    wxWeakRef<StudioImprimirDialog> eu(this);
+    StudioMN::get("/api/v1/mochila/opcoes", [eu](bool ok, std::string corpo) {
+        if (!eu) return;
+        if (ok)
+            eu->encher_mochila(corpo);
+        else {
+            eu->m_mn_chegou = true;
+            eu->m_mn_pode   = false;
+            eu->m_mn_texto  = corpo;
+            if (eu->m_mochila) eu->encher();
+        }
+    });
+}
+
+void StudioImprimirDialog::encher_mochila(const std::string& corpo)
+{
+    m_mn_chegou = true;
+    json j;
+    try { j = json::parse(corpo); } catch (...) { j = json::object(); }
+    m_mn_pode  = j.is_object() && j.value("pode", false);
+    m_mn_texto = texto_de(j, "texto");
+    if (!m_mn_pode && m_mn_texto.empty()) m_mn_texto = "A Mochila de Nerd não está recebendo pedidos de impressão agora.";
+    m_mn_modelos.clear();
+    m_mn_cores.clear();
+    m_mn_montagem.clear();
+    for (const auto& m : j.value("modelos", json::array()))
+        if (m.is_string()) m_mn_modelos.push_back(m.get<std::string>());
+    for (const auto& c : j.value("cores", json::array()))
+        if (c.is_string()) m_mn_cores.push_back(c.get<std::string>());
+    for (const auto& p : j.value("montagem", json::array())) {
+        if (!p.is_object() || !p.contains("id")) continue;
+        const int id = p["id"].is_number() ? p["id"].get<int>() : 0;
+        if (!id) continue;
+        const std::string n = texto_de(p, "n_itens");
+        m_mn_montagem.emplace_back(id, "Pedido em montagem " + std::to_string(id) + " - " + n + (n == "1" ? " item" : " itens"));
+    }
+    // As cores da Mochila em cada filamento do arquivo
+    for (wxChoice* ch : m_mn_escolhas) {
+        const int sel = ch->GetSelection();
+        ch->Clear();
+        ch->Append(tx("Como no arquivo"));
+        for (const std::string& c : m_mn_cores) ch->Append(tx(c));
+        ch->SetSelection(sel >= 0 && sel < (int) ch->GetCount() ? sel : 0);
+    }
+    if (m_mochila) encher();
+}
+
+// O arquivo precisa estar fatiado para um modelo que a Mochila de Nerd tem na Fila da Farm.
+bool StudioImprimirDialog::serve_na_mochila() const
+{
+    if (m_mn_modelos.empty()) return true;
+    for (const std::string& m : m_mn_modelos)
+        if (serve("", m)) return true;
+    return false;
+}
+
+void StudioImprimirDialog::atualizar_mochila()
+{
+    std::string dica, aviso;
+    bool pode = !m_enviando && m_mn_chegou;
+    const std::vector<int> marcadas = placas_marcadas();
+    const int n_placas = m_todas ? (int) marcadas.size() : 1;
+    int    t_base = m_tempo_s;
+    double g_base = m_gramas;
+    if (m_todas) {
+        t_base = 0;
+        g_base = 0;
+        for (size_t k = 0; k < m_placas_idx.size(); ++k)
+            if (std::find(marcadas.begin(), marcadas.end(), m_placas_idx[k]) != marcadas.end()) {
+                t_base += m_tempo_placa[k];
+                g_base += m_gramas_placa[k];
+            }
+    }
+    m_r_dividir->Show(false);
+    m_dividir->Show(false);
+    m_qtd->Enable(true);
+    m_imp->Enable(m_mn_chegou && m_mn_pode);
+    if (m_mn_chegou && !m_mn_pode) {
+        pode  = false;
+        aviso = m_mn_texto;
+    } else if (m_mn_chegou && !serve_na_mochila()) {
+        pode = false;
+        std::string ms;
+        for (const std::string& m : m_mn_modelos) ms += (ms.empty() ? "" : ", ") + m;
+        aviso = "A Mochila de Nerd imprime em " + ms + ". Este arquivo foi fatiado para " +
+                (m_modelo_nome.empty() ? std::string("outro modelo") : m_modelo_nome) +
+                ": escolha uma dessas impressoras na Preparação e fatie de novo.";
+    }
+    const int qtd = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
+    std::string t = m_todas ? std::to_string(n_placas) + " placas x " + std::to_string(qtd)
+                            : std::to_string(qtd) + (qtd == 1 ? " peça" : " peças");
+    if (t_base > 0) t += " - " + short_time(get_time_dhms(float(t_base) * qtd)) + " de impressão";
+    if (g_base > 0) {
+        char g[48];
+        snprintf(g, sizeof(g), " - %.0f g", g_base * qtd);
+        t += g;
+    }
+    m_total->SetLabel(tx(t));
+    dica = "A Mochila de Nerd imprime nas impressoras dela. O arquivo já fatiado vai para um pedido em montagem: junte mais "
+           "placas se quiser e, na aba Mochila de Nerd 3D > Pedidos na Mochila de Nerd, toque em Enviar para orçamento.";
+    if (m_todas) {
+        if (marcadas.empty()) {
+            pode  = false;
+            aviso = "Marque ao menos uma placa.";
+        } else if (faltam_fatiar())
+            dica = "Algumas placas ainda não foram fatiadas: o Studio fatia todas e abre esta janela de novo.";
+    }
+    const int sel = m_imp->GetSelection();
+    const std::string onde = sel > 0 && sel - 1 < (int) m_mn_montagem.size() ? " no pedido " + std::to_string(m_mn_montagem[sel - 1].first)
+                                                                             : " num pedido novo";
+    m_ok->SetLabel(tx(m_enviando ? "Mandando..."
+                      : m_todas && !marcadas.empty() && faltam_fatiar() ? "Fatiar as placas que faltam"
+                      : m_todas ? "Pôr " + std::to_string(n_placas) + " placas" + onde
+                                : "Pôr" + onde));
+    m_dica->SetLabel(tx(dica));
+    m_dica->Wrap(FromDIP(660));
+    m_aviso->SetLabel(tx(aviso));
+    m_aviso->Wrap(FromDIP(660));
+    m_ok->Enable(pode);
+    m_ok->SetStyle(pode ? ButtonStyle::Confirm : ButtonStyle::Disabled, ButtonType::Choice);
+    Layout();
+    Fit();
+}
+
+void StudioImprimirDialog::confirmar_mochila()
+{
+    if (m_todas && faltam_fatiar()) {   // fatia o projeto todo e volta aqui, na mesma aba
+        EndModal(wxID_CANCEL);
+        wxGetApp().CallAfter([]() { if (wxGetApp().mainframe) wxGetApp().mainframe->studio_fatiar_tudo_e_abrir(4); });
+        return;
+    }
+    const std::vector<int> placas = placas_marcadas();
+    const int qtd = m_qtd ? std::max(1, m_qtd->GetValue()) : 1;
+    const int sel = m_imp->GetSelection();
+    const std::string pedido = sel > 0 && sel - 1 < (int) m_mn_montagem.size() ? std::to_string(m_mn_montagem[sel - 1].first) : "novo";
+    json cores = json::array();
+    for (size_t k = 0; k < m_mn_escolhas.size() && k < m_mn_fil.size(); ++k) {
+        const int c = m_mn_escolhas[k]->GetSelection();
+        cores.push_back(m_mn_fil[k] + ": " + (c > 0 ? into_u8(m_mn_escolhas[k]->GetString(c)) : std::string("como no arquivo")));
+    }
+    const std::string recado = into_u8(m_mn_recado->GetValue());
+
+    // Cada placa vira um .gcode.3mf próprio (o arquivo temporário do Orca muda a cada envio), guardado junto da fila
+    struct Uma { std::string arquivo, nome; int placa; int tempo; double gramas; };
+    auto lista = std::make_shared<std::vector<Uma>>();
+    for (int idx : placas) {
+        if (m_plater->send_gcode(idx) < 0) {
+            MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), tx("Imprimir na Mochila de Nerd"), wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return;
+        }
+        PrintPrepareData dados;
+        m_plater->get_print_job_data(&dados);
+        const std::string destino = (fs::path(StudioMochilaPanel::pasta()) / ("mn-" + std::to_string(idx + 1) + "-" +
+                                     std::to_string((long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) + ".gcode.3mf")).string();
+        boost::system::error_code ec;
+        fs::copy_file(dados._3mf_path, fs::path(destino), fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            MessageDialog dlg(this, tx("Não deu para preparar o arquivo da placa: " + ec.message()), tx("Imprimir na Mochila de Nerd"),
+                              wxOK | wxICON_ERROR);
+            dlg.ShowModal();
+            return;
+        }
+        int t = 0;
+        double g = 0;
+        for (size_t k = 0; k < m_placas_idx.size(); ++k)
+            if (m_placas_idx[k] == idx) { t = m_tempo_placa[k]; g = m_gramas_placa[k]; }
+        if (!m_todas) { t = m_tempo_s; g = m_gramas; }
+        lista->push_back({destino, m_projeto + (placas.size() > 1 ? " - placa " + std::to_string(idx + 1) : ""), idx + 1, t, g});
+    }
+    m_enviando = true;
+    atualizar();
+    const std::string modelo = m_modelo_nome;
+    wxWeakRef<StudioImprimirDialog> eu(this);
+    // Uma de cada vez: a primeira abre o pedido (ou entra no escolhido) e as outras vão para o mesmo
+    auto proxima = std::make_shared<std::function<void(size_t, std::string)>>();
+    *proxima = [eu, lista, proxima, qtd, cores, recado, modelo](size_t k, std::string pedido) {
+        if (k >= lista->size()) return;
+        const Uma& u = (*lista)[k];
+        std::vector<std::pair<std::string, std::string>> campos = {
+            {"nome", u.nome}, {"placa", std::to_string(u.placa)}, {"modelo", modelo}, {"quantidade", std::to_string(qtd)},
+            {"cores", cores.dump()}, {"recado", recado}, {"tempo_s", std::to_string(u.tempo)}, {"pedido", pedido}};
+        char g[32];
+        snprintf(g, sizeof(g), "%.2f", u.gramas);
+        campos.emplace_back("gramas", g);
+        const std::string arquivo = u.arquivo;
+        StudioMN::post_arquivo("/api/v1/mochila/item", arquivo, u.nome + ".gcode.3mf", campos,
+                               [eu, lista, proxima, k, arquivo](bool ok, std::string corpo) {
+            boost::system::error_code ec;
+            fs::remove(fs::path(arquivo), ec);
+            bool deu = false;
+            std::string msg = corpo;
+            int pid = 0;
+            if (ok) {
+                try {
+                    auto j = json::parse(corpo);
+                    deu = j.value("ok", false);
+                    msg = texto_de(j, "texto");
+                    pid = j.contains("pedido") && j["pedido"].is_number() ? j["pedido"].get<int>() : 0;
+                } catch (...) { msg = "O portal não respondeu do jeito esperado."; }
+            }
+            if (deu && k + 1 < lista->size()) {
+                (*proxima)(k + 1, std::to_string(pid));
+                return;
+            }
+            for (size_t r = k + 1; r < lista->size(); ++r) fs::remove(fs::path((*lista)[r].arquivo), ec);
+            *proxima = nullptr;   // solta a corrente (a função guardava a si mesma)
+            wxWindow* pai = eu ? static_cast<wxWindow*>(eu.get()) : static_cast<wxWindow*>(wxGetApp().mainframe);
+            if (!deu) {
+                MessageDialog dlg(pai, tx(msg.empty() ? "O portal não aceitou." : msg), tx("Imprimir na Mochila de Nerd"), wxOK | wxICON_ERROR);
+                dlg.ShowModal();
+                if (eu) { eu->m_enviando = false; eu->atualizar(); }
+                return;
+            }
+            MessageDialog dlg(pai, tx(msg + "\n\nVer o pedido agora?"), tx("Imprimir na Mochila de Nerd"), wxYES_NO | wxICON_INFORMATION);
+            const bool ver = dlg.ShowModal() == wxID_YES;
+            if (eu) eu->EndModal(wxID_OK);
+            if (ver)
+                wxGetApp().CallAfter([pid]() { StudioMochilaPanel::abrir_pedidos(pid); });
+            else
+                StudioPedidosMN::avisar_que_mudou(pid);
+        });
+    };
+    (*proxima)(0, pedido);
 }
 
 }} // namespace Slic3r::GUI
