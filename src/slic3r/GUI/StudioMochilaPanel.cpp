@@ -62,6 +62,7 @@
 #include "SelectMachine.hpp"
 #include "StudioHoras.hpp"
 #include "Jobs/PrintJob.hpp"
+#include <wx/busyinfo.h>
 #include "Jobs/PlaterWorker.hpp"
 #include "Jobs/BoostThreadWorker.hpp"
 #include "Jobs/ProgressIndicator.hpp"
@@ -1171,6 +1172,26 @@ public:
         if (!obj) return "A impressora não está mais ligada a este computador.";
         if (!obj->is_online()) return nome_da_impressora(obj) + " está desligada ou sem sinal.";
         if (obj->is_in_printing()) return nome_da_impressora(obj) + " está imprimindo agora.";
+        // A impressora recém escolhida ainda não mandou o estado completo (versão, cartão de memória,
+        // a chave do envio): mandar já assim dá o -3140 da Bambu ("Obtendo informações da impressora").
+        // Espera até 20 s com a tela respondendo, como o Imprimir placa do Orca faz.
+        if (!obj->is_info_ready()) {
+            if (DeviceManager* dev = wxGetApp().getDeviceManager())
+                if (dev->get_selected_machine() != obj) dev->set_selected_machine(dev_id);
+            wxBusyInfo espera(tx("Conectando a " + nome_da_impressora(obj) + "..."), wxGetApp().mainframe);
+            const wxLongLong ate = wxGetLocalTimeMillis() + 20000;
+            while (wxGetLocalTimeMillis() < ate) {
+                wxTheApp->Yield(true);
+                wxMilliSleep(100);
+                obj = impressora(dev_id);
+                if (!obj) return "A impressora não está mais ligada a este computador.";
+                if (obj->is_info_ready()) break;
+            }
+            BOOST_LOG_TRIVIAL(info) << "studio: fila esperou a impressora " << dev_id << " pronta=" << obj->is_info_ready();
+            if (!obj->is_info_ready())
+                return nome_da_impressora(obj) + " ainda está passando as informações para o Studio. Tente de novo em alguns segundos.";
+            if (obj->is_in_printing()) return nome_da_impressora(obj) + " está imprimindo agora.";
+        }
         boost::system::error_code ec;
         if (!fs::exists(m_item.arquivo, ec)) return "O arquivo desta placa não está mais na pasta da fila.";
         Plater* plater = wxGetApp().plater();

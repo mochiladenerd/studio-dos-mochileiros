@@ -648,6 +648,15 @@ void PrintJob::process(Ctl &ctl)
                 ctl.update_status(curr_percent, _u8L("Sending print job through cloud service"));
                 mark_lifecycle_started();
                 result = m_agent->start_print(params, update_fn, cancel_fn, wait_fn);
+                // Studio 1.12.18: -3140 = a impressora ainda não passou a chave do envio (acabou de
+                // ser escolhida). Espera um pouco e tenta de novo, até 3 vezes, antes de dar erro.
+                for (int tentativa = 1; tentativa <= 3 && result == BAMBU_NETOWRK_ERR_PRINT_SP_ENC_FLAG_NOT_READY; ++tentativa) {
+                    BOOST_LOG_TRIVIAL(warning) << "studio: -3140, tentando de novo (" << tentativa << ")";
+                    ctl.update_status(curr_percent, _u8L("Retrieving printer information, please try again later."));
+                    for (int i = 0; i < 40 && !ctl.was_canceled(); ++i) boost::this_thread::sleep_for(boost::chrono::milliseconds(100));
+                    if (ctl.was_canceled()) break;
+                    result = m_agent->start_print(params, update_fn, cancel_fn, wait_fn);
+                }
             }
         }
     } else {
