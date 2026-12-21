@@ -685,6 +685,34 @@ void PrintJob::process(Ctl &ctl)
         }
     }
 
+    // Studio 1.12.17 (Hugo, 21/12/2026): a nuvem da Bambu recusou a assinatura (-26) com a A201 na
+    // mesma rede. O Bambu Studio imprime, o nosso não; em vez de parar, tenta pela rede local
+    // (FTP + MQTT com o código de acesso), que não passa pela assinatura da nuvem.
+    BOOST_LOG_TRIVIAL(info) << "studio: envio dev=" << m_dev_id << " conexao=" << params.connection_type
+                            << " ip=" << (params.dev_ip.empty() ? "vazio" : "ok") << " codigo=" << (params.password.empty() ? "vazio" : "ok")
+                            << " cartao=" << this->has_sdcard << " so_nuvem=" << this->cloud_print_only << " resultado=" << result;
+    if (result == BAMBU_NETWORK_SIGNED_ERROR && params.connection_type != "lan" && m_print_type != "from_sdcard_view") {
+        if (params.dev_ip.empty() || params.password.empty()) {
+            if (DeviceManager* dev = wxGetApp().getDeviceManager())
+                if (MachineObject* obj = dev->get_my_machine(m_dev_id)) {
+                    if (params.dev_ip.empty()) params.dev_ip = obj->get_dev_ip();
+                    if (params.password.empty()) params.password = obj->get_access_code();
+                }
+        }
+        if (!params.dev_ip.empty() && !params.password.empty()) {
+            BOOST_LOG_TRIVIAL(warning) << "studio: -26 na nuvem, tentando pela rede local";
+            ctl.update_status(curr_percent, _u8L("Sending print job over LAN"));
+            result = m_agent->start_local_print_with_record(params, update_fn, cancel_fn, wait_fn);
+            BOOST_LOG_TRIVIAL(warning) << "studio: rede local com registro, resultado=" << result;
+            if (result < 0 && result != BAMBU_NETWORK_ERR_CANCELED) {
+                result = m_agent->start_local_print(params, update_fn, cancel_fn);
+                BOOST_LOG_TRIVIAL(warning) << "studio: rede local simples, resultado=" << result;
+            }
+        } else {
+            BOOST_LOG_TRIVIAL(warning) << "studio: -26 e sem IP ou código de acesso para tentar pela rede local";
+        }
+    }
+
     if (result < 0) {
         curr_percent = -1;
 
@@ -714,8 +742,8 @@ void PrintJob::process(Ctl &ctl)
             // Studio 1.12.17: oferece mandar o erro ao portal, com o código da Bambu e a impressora
             std::string erro_m = msg_text + " (código " + std::to_string(result) + ")";
             if (result == BAMBU_NETWORK_SIGNED_ERROR)   // Hugo, 21/12/2026: o "Failed to send" com código 0 era este
-                erro_m = "A Bambu recusou a assinatura do envio pela nuvem (código -26). Mande pela Minha Fábrica na Plataforma "
-                         "(Imprimir como Mochileiro) ou pela rede local enquanto isso.";
+                erro_m = "A Bambu recusou a assinatura do envio pela nuvem (código -26), e o Studio não conseguiu mandar pela rede local. "
+                         "Mande pela Minha Fábrica na Plataforma (Imprimir como Mochileiro) enquanto isso.";
             const std::string erro_d = m_dev_id;
             wxGetApp().CallAfter([erro_m, erro_d]() {
                 std::string nome = erro_d;
