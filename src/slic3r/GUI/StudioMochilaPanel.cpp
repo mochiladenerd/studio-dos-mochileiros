@@ -2118,7 +2118,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
                                                      "• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
                                                      "• Minha Fábrica na Plataforma de A a Z com o nome do Dispositivo, e a situação real das impressoras deste computador (1.12.16)\n"
                                                      "• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"
