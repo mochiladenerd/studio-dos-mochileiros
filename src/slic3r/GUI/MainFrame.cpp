@@ -2387,12 +2387,16 @@ wxBoxSizer* MainFrame::create_side_tools()
         m_studio_mochila_btn->SetMinSize(wxSize(-1, FromDIP(24)));
         m_studio_mochila_btn->SetToolTip(wxString::FromUTF8("Imprimir pelo portal (Fila da Farm) ou neste computador"));
         m_studio_mochila_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CallAfter([this]() { studio_abrir_mochila(4); }); });
-        m_studio_mochila_seta = new SideButton(mochila_panel, wxString::FromUTF8("▾"), "");
+        // 1.12.18 (Hugo, 21/12/2026: "colocar a setinha do lado certo"): igual à do Imprimir placa do Orca,
+        // à esquerda e com o ícone sidebutton_dropdown (o caractere ▾ não aparece na fonte do Windows).
+        m_studio_mochila_seta = new SideButton(mochila_panel, "", "sidebutton_dropdown", 0, 14);
         m_studio_mochila_seta->SetBackgroundColor(laranja);
         m_studio_mochila_seta->SetBorderColor(laranja);
+        m_studio_mochila_seta->SetTextLayout(SideButton::EHorizontalOrientation::HO_Center);
         m_studio_mochila_seta->SetCornerRadius(FromDIP(12));
-        m_studio_mochila_seta->SetExtraSize(wxSize(FromDIP(14), FromDIP(10)));
-        m_studio_mochila_seta->SetMinSize(wxSize(-1, FromDIP(24)));
+        m_studio_mochila_seta->SetExtraSize(wxSize(FromDIP(10), FromDIP(10)));
+        m_studio_mochila_seta->SetIconOffset(FromDIP(2));
+        m_studio_mochila_seta->SetMinSize(wxSize(FromDIP(24), FromDIP(24)));
         m_studio_mochila_seta->SetToolTip(wxString::FromUTF8("Imprimir agora, Nova ordem de serviço, Juntar a uma ordem ou Pôr na fila deste computador"));
         m_studio_mochila_seta->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
             wxMenu menu;
@@ -2412,9 +2416,8 @@ wxBoxSizer* MainFrame::create_side_tools()
             m_studio_mochila_seta->PopupMenu(&menu, 0, m_studio_mochila_seta->GetSize().GetHeight());
         });
         auto* mochila_sizer = new wxBoxSizer(wxHORIZONTAL);
-        mochila_sizer->Add(m_studio_mochila_btn, 0, wxALIGN_CENTER_VERTICAL);
-        mochila_sizer->Add(FromDIP(2), 0, 0, 0, 0);
-        mochila_sizer->Add(m_studio_mochila_seta, 0, wxALIGN_CENTER_VERTICAL);
+        mochila_sizer->Add(m_studio_mochila_seta, 0, wxRIGHT | wxALIGN_CENTER_VERTICAL, FromDIP(1));
+        mochila_sizer->Add(m_studio_mochila_btn, 0, wxLEFT | wxALIGN_CENTER_VERTICAL, FromDIP(1));
         mochila_panel->SetSizer(mochila_sizer);
         sizer->Add(FromDIP(10), 0, 0, 0, 0);
         sizer->Add(mochila_panel, 0, wxALIGN_CENTER_VERTICAL);
@@ -2925,6 +2928,7 @@ void MainFrame::on_dpi_changed(const wxRect& suggested_rect)
     m_print_btn->Rescale();
     m_slice_option_btn->Rescale();
     m_print_option_btn->Rescale();
+    if (m_studio_mochila_seta) m_studio_mochila_seta->Rescale();
 
     // update Plater
     wxGetApp().plater()->msw_rescale();
