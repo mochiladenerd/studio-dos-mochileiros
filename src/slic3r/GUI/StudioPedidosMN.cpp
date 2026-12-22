@@ -15,6 +15,7 @@
 #include <wx/statline.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
+#include <wx/textdlg.h>
 #include <wx/utils.h>
 #include <wx/weakref.h>
 
@@ -556,6 +557,49 @@ void StudioPedidosMN::mostrar()
         auto* t = new wxStaticText(w, wxID_ANY, tx(info));
         t->SetForegroundColour(CINZA);
         m_det->Add(t, 0, wxBOTTOM, FromDIP(10));
+        // 1.12.19 (Hugo, 22/12/2026: "Pode finalizar para eu testar esse fluxo"): o orçamento esperando o cliente
+        // ganha Aprovar, Não aprovar e Tenho dúvida, os mesmos do Meus pedidos no portal.
+        if (p.value("aprovar", false)) {
+            const long long cents = p.value("total_cents", 0LL);
+            char valor[64];
+            snprintf(valor, sizeof(valor), "R$ %lld,%02lld", cents / 100, cents % 100);
+            auto* orc = new wxStaticText(w, wxID_ANY, tx(std::string("Orçamento para aprovar: ") + valor));
+            orc->SetFont(orc->GetFont().Bold().Scaled(1.15f));
+            m_det->Add(orc, 0, wxBOTTOM, FromDIP(6));
+            auto* bts_o = new wxBoxSizer(wxHORIZONTAL);
+            auto* sim = new Button(w, tx("Aprovar o orçamento"));
+            sim->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
+            sim->Bind(wxEVT_BUTTON, [this, pid, valor_s = std::string(valor)](wxCommandEvent&) {
+                MessageDialog dlg(this, tx("Aprovar o orçamento de " + valor_s + "? O pedido segue para o próximo passo."),
+                                  tx("Pedidos na Mochila de Nerd"), wxYES_NO | wxICON_QUESTION);
+                dlg.SetButtonLabel(wxID_YES, tx("Aprovar"));
+                dlg.SetButtonLabel(wxID_NO, tx("Cancelar"));
+                if (dlg.ShowModal() == wxID_YES) acao(json({{"id", pid}, {"acao", "aprovar"}}).dump());
+            });
+            bts_o->Add(sim, 0, wxRIGHT, FromDIP(8));
+            auto* nao = new Button(w, tx("Não aprovar"));
+            nao->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+            nao->Bind(wxEVT_BUTTON, [this, pid](wxCommandEvent&) {
+                MessageDialog dlg(this, tx("Não aprovar o orçamento? O pedido fecha como Não aprovado."), tx("Pedidos na Mochila de Nerd"),
+                                  wxYES_NO | wxICON_WARNING);
+                dlg.SetButtonLabel(wxID_YES, tx("Não aprovar"));
+                dlg.SetButtonLabel(wxID_NO, tx("Cancelar"));
+                if (dlg.ShowModal() == wxID_YES) acao(json({{"id", pid}, {"acao", "nao_aprovar"}}).dump());
+            });
+            bts_o->Add(nao, 0, wxRIGHT, FromDIP(8));
+            auto* duv = new Button(w, tx("Tenho dúvida"));
+            duv->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+            duv->Bind(wxEVT_BUTTON, [this, pid](wxCommandEvent&) {
+                wxTextEntryDialog dlg(this, tx("O que você quer saber sobre o orçamento?"), tx("Tenho dúvida"), wxEmptyString,
+                                      wxOK | wxCANCEL | wxTE_MULTILINE);
+                if (dlg.ShowModal() != wxID_OK) return;
+                const std::string r = into_u8(dlg.GetValue());
+                if (r.empty()) return;
+                acao(json({{"id", pid}, {"acao", "duvida"}, {"recado", r}}).dump());
+            });
+            bts_o->Add(duv, 0);
+            m_det->Add(bts_o, 0, wxBOTTOM, FromDIP(10));
+        }
         const std::string link = texto_de(p, "link");
         if (!link.empty()) {
             auto* abrir = new Button(w, tx("Abrir no portal (Meus pedidos)"));
@@ -584,7 +628,8 @@ void StudioPedidosMN::acao(const std::string& corpo_json, bool recarregar_depois
             } catch (...) { msg = "O portal não respondeu do jeito esperado."; }
         }
         if (!eu) return;
-        if (!deu || msg.find("Pedido ") == 0 || msg.find("O item foi") == 0) {
+        if (!deu || msg.find("Pedido ") == 0 || msg.find("O item foi") == 0 || msg.find("Orçamento") == 0 ||
+            msg.find("Recebemos") == 0 || msg.find("Sua dúvida") == 0) {
             MessageDialog dlg(eu, tx(msg.empty() ? "Pronto." : msg), tx("Pedidos na Mochila de Nerd"), wxOK | (deu ? wxICON_INFORMATION : wxICON_WARNING));
             dlg.ShowModal();
         }
