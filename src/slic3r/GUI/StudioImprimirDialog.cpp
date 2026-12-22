@@ -250,9 +250,14 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
         PartPlateList& pl = plater->get_partplate_list();
         std::vector<int> quais = m_todas ? m_placas_idx : std::vector<int>{m_placa - 1};
         for (int idx : quais)
-            if (PartPlate* pp = pl.get_plate(idx))
-                for (int e : pp->get_extruders())
+            if (PartPlate* pp = pl.get_plate(idx)) {
+                // 1.12.20: o que o fatiamento usou de fato; o get_extruders dava o filamento do objeto, que podia não ser
+                // o impresso (pedido 1384: "Cor 17" vermelha em todas as placas, e o arquivo era amarelo, azul...)
+                std::vector<int> usados = pp->get_used_filaments();
+                if (usados.empty()) usados = pp->get_extruders();
+                for (int e : usados)
                     if (std::find(exts.begin(), exts.end(), e) == exts.end()) exts.push_back(e);
+            }
         std::sort(exts.begin(), exts.end());
         PresetBundle* pb = wxGetApp().preset_bundle;
         for (int e : exts) {
@@ -266,6 +271,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
             }
             const std::string rot = "Cor " + std::to_string(e) + (tipo.empty() ? "" : " - " + tipo) + (hex.empty() ? "" : " " + hex);
             m_mn_fil.push_back(rot);
+            m_mn_ext.push_back(e);
             auto* r = new wxStaticText(m_rolo, wxID_ANY, tx(rot));
             if (hex.size() == 7 && hex[0] == '#') {
                 wxColour cc(tx(hex));
@@ -1115,7 +1121,7 @@ void StudioImprimirDialog::confirmar_mochila()
     const std::string recado = into_u8(m_mn_recado->GetValue());
 
     // Cada placa vira um .gcode.3mf próprio (o arquivo temporário do Orca muda a cada envio), guardado junto da fila
-    struct Uma { std::string arquivo, nome; int placa; int tempo; double gramas; };
+    struct Uma { std::string arquivo, nome; int placa; int tempo; double gramas; json cores; };
     auto lista = std::make_shared<std::vector<Uma>>();
     for (int idx : placas) {
         if (m_plater->send_gcode(idx) < 0) {
@@ -1140,7 +1146,19 @@ void StudioImprimirDialog::confirmar_mochila()
         for (size_t k = 0; k < m_placas_idx.size(); ++k)
             if (m_placas_idx[k] == idx) { t = m_tempo_placa[k]; g = m_gramas_placa[k]; }
         if (!m_todas) { t = m_tempo_s; g = m_gramas; }
-        lista->push_back({destino, m_projeto + (placas.size() > 1 ? " - placa " + std::to_string(idx + 1) : ""), idx + 1, t, g});
+        json cores_da_placa = json::array();
+        {
+            std::vector<int> usados;
+            if (PartPlate* pp = m_plater->get_partplate_list().get_plate(idx)) {
+                usados = pp->get_used_filaments();
+                if (usados.empty()) usados = pp->get_extruders();
+            }
+            for (size_t k = 0; k < cores.size() && k < m_mn_ext.size(); ++k)
+                if (usados.empty() || std::find(usados.begin(), usados.end(), m_mn_ext[k]) != usados.end())
+                    cores_da_placa.push_back(cores[k]);
+        }
+        lista->push_back({destino, m_projeto + (placas.size() > 1 ? " - placa " + std::to_string(idx + 1) : ""), idx + 1, t, g,
+                          cores_da_placa});
     }
     m_enviando = true;
     atualizar();
@@ -1153,7 +1171,7 @@ void StudioImprimirDialog::confirmar_mochila()
         const Uma& u = (*lista)[k];
         std::vector<std::pair<std::string, std::string>> campos = {
             {"nome", u.nome}, {"placa", std::to_string(u.placa)}, {"modelo", modelo}, {"quantidade", std::to_string(qtd)},
-            {"cores", cores.dump()}, {"recado", recado}, {"tempo_s", std::to_string(u.tempo)}, {"pedido", pedido}};
+            {"cores", u.cores.dump()}, {"recado", recado}, {"tempo_s", std::to_string(u.tempo)}, {"pedido", pedido}};
         char g[32];
         snprintf(g, sizeof(g), "%.2f", u.gramas);
         campos.emplace_back("gramas", g);

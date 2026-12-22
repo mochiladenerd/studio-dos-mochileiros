@@ -93,6 +93,7 @@ private:
     wxTextCtrl*   m_mn_recado{nullptr};
     std::vector<wxChoice*>   m_mn_escolhas;
     std::vector<std::string> m_mn_fil;      // "Cor 1 - PLA #FFFFFF", uma por filamento do arquivo
+    std::vector<int>         m_mn_ext;      // o número do filamento de cada linha de m_mn_fil
     bool          m_mn_chegou{false}, m_mn_pedido{false}, m_mn_pode{false};
     std::string   m_mn_texto;
     std::vector<std::string> m_mn_modelos, m_mn_cores;
