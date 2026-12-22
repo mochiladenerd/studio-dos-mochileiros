@@ -1,4 +1,8 @@
 #include "StudioImprimirDialog.hpp"
+
+#include <wx/display.h>
+#include <wx/scrolwin.h>
+#include <wx/settings.h>
 #include <cctype>
 #include "DeviceCore/DevConfigUtil.h"
 #include "libslic3r/PresetBundle.hpp"
@@ -151,11 +155,15 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     const int b = FromDIP(20);
     auto* raiz = new wxBoxSizer(wxVERTICAL);
 
+    // 1.12.18 (Hugo, 22/12/2026: "tem que ter uma barra de rolagem, senão não aparecem os botões"): com 21 placas
+    // e 18 cores a janela passava da altura da tela. O meio rola; o aviso e os botões ficam sempre embaixo.
+    m_rolo = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxVSCROLL);
+    m_rolo->SetScrollRate(0, FromDIP(12));
     // Cabeçalho no molde do Imprimir placa: miniatura, nome, tempo e gramas
     auto* topo = new wxBoxSizer(wxHORIZONTAL);
-    topo->Add(new wxStaticBitmap(this, wxID_ANY, miniatura(placa, FromDIP(170))), 0, wxRIGHT, FromDIP(22));
+    topo->Add(new wxStaticBitmap(m_rolo, wxID_ANY, miniatura(placa, FromDIP(170))), 0, wxRIGHT, FromDIP(22));
     auto* dir = new wxBoxSizer(wxVERTICAL);
-    m_nome = new wxStaticText(this, wxID_ANY, tx(m_projeto + "_plate_" + std::to_string(m_placa)));
+    m_nome = new wxStaticText(m_rolo, wxID_ANY, tx(m_projeto + "_plate_" + std::to_string(m_placa)));
     m_nome->SetFont(Label::Head_16);
     dir->Add(m_nome, 0, wxBOTTOM, FromDIP(8));
     std::string tempo;
@@ -166,24 +174,24 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     m_gramas = plater->get_partplate_list().get_current_fff_print().print_statistics().total_weight;
     char peso[64];
     snprintf(peso, sizeof(peso), "%.2f g", m_gramas);
-    m_resumo = new wxStaticText(this, wxID_ANY, tx("Tempo: " + tempo + "     Filamento: " + peso));
+    m_resumo = new wxStaticText(m_rolo, wxID_ANY, tx("Tempo: " + tempo + "     Filamento: " + peso));
     m_resumo->SetForegroundColour(CINZA);
     dir->Add(m_resumo, 0, wxBOTTOM, FromDIP(14));
 
     // 1.12.15: Placas: Esta placa | Todas, com a lista das placas para desmarcar a que fica para depois
     if (m_placas_idx.size() > 1) {
-        auto* r_pl = new wxStaticText(this, wxID_ANY, tx("Placas"));
+        auto* r_pl = new wxStaticText(m_rolo, wxID_ANY, tx("Placas"));
         r_pl->SetFont(r_pl->GetFont().Bold());
         dir->Add(r_pl, 0, wxBOTTOM, FromDIP(4));
         auto* segp = new wxBoxSizer(wxHORIZONTAL);
-        m_bt_esta  = new Button(this, tx("Esta placa (" + std::to_string(m_placa) + ")"));
-        m_bt_todas = new Button(this, tx("Todas (" + std::to_string(m_placas_idx.size()) + ")"));
+        m_bt_esta  = new Button(m_rolo, tx("Esta placa (" + std::to_string(m_placa) + ")"));
+        m_bt_todas = new Button(m_rolo, tx("Todas (" + std::to_string(m_placas_idx.size()) + ")"));
         m_bt_esta->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_placas(false); });
         m_bt_todas->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_placas(true); });
         segp->Add(m_bt_esta, 0, wxRIGHT, FromDIP(6));
         segp->Add(m_bt_todas, 0);
         dir->Add(segp, 0, wxBOTTOM, FromDIP(8));
-        m_placas = new wxCheckListBox(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(22) * std::min<int>(6, m_placas_idx.size()) + FromDIP(6)));
+        m_placas = new wxCheckListBox(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(22) * std::min<int>(6, m_placas_idx.size()) + FromDIP(6)));
         for (size_t k = 0; k < m_placas_idx.size(); ++k) {
             std::string l = "Placa " + std::to_string(m_placas_idx[k] + 1);
             if (m_fatiada[k]) {
@@ -199,13 +207,13 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
         dir->Add(m_placas, 0, wxEXPAND | wxBOTTOM, FromDIP(14));
     }
 
-    auto* onde = new wxStaticText(this, wxID_ANY, tx("Onde imprimir"));
+    auto* onde = new wxStaticText(m_rolo, wxID_ANY, tx("Onde imprimir"));
     onde->SetForegroundColour(CINZA);
     dir->Add(onde, 0, wxBOTTOM, FromDIP(6));
     auto* seg = new wxBoxSizer(wxHORIZONTAL);
-    m_bt_portal  = new Button(this, tx("Minha Fábrica na Plataforma"));
-    m_bt_local   = new Button(this, tx("Este computador"));
-    m_bt_mochila = new Button(this, tx("Imprimir na Mochila de Nerd"));
+    m_bt_portal  = new Button(m_rolo, tx("Minha Fábrica na Plataforma"));
+    m_bt_local   = new Button(m_rolo, tx("Este computador"));
+    m_bt_mochila = new Button(m_rolo, tx("Imprimir na Mochila de Nerd"));
     m_bt_portal->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(0); });
     m_bt_local->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(1); });
     m_bt_mochila->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { trocar_onde(2); });
@@ -214,25 +222,25 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     seg->Add(m_bt_mochila, 0);
     dir->Add(seg, 0, wxBOTTOM, FromDIP(14));
 
-    auto* r_imp = new wxStaticText(this, wxID_ANY, tx("Impressora"));
+    auto* r_imp = new wxStaticText(m_rolo, wxID_ANY, tx("Impressora"));
     r_imp->SetForegroundColour(CINZA);
     m_r_imp = r_imp;
     dir->Add(r_imp, 0, wxBOTTOM, FromDIP(4));
-    m_imp = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_imp = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     dir->Add(m_imp, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
 
-    auto* r_como = new wxStaticText(this, wxID_ANY, tx("Como vai"));
+    auto* r_como = new wxStaticText(m_rolo, wxID_ANY, tx("Como vai"));
     r_como->SetForegroundColour(CINZA);
     m_r_como = r_como;
     dir->Add(r_como, 0, wxBOTTOM, FromDIP(4));
-    m_como = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_como = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_como->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     dir->Add(m_como, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
 
     // 1.12.16: Imprimir na Mochila de Nerd - a cor de cada filamento do arquivo (a Mochila escolhe o rolo) e um recado
     m_dir      = dir;
     m_caixa_mn = new wxBoxSizer(wxVERTICAL);
-    auto* r_cores = new wxStaticText(this, wxID_ANY, tx("Cores"));
+    auto* r_cores = new wxStaticText(m_rolo, wxID_ANY, tx("Cores"));
     r_cores->SetForegroundColour(CINZA);
     m_caixa_mn->Add(r_cores, 0, wxBOTTOM, FromDIP(4));
     m_mn_grade = new wxFlexGridSizer(2, FromDIP(6), FromDIP(10));
@@ -258,7 +266,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
             }
             const std::string rot = "Cor " + std::to_string(e) + (tipo.empty() ? "" : " - " + tipo) + (hex.empty() ? "" : " " + hex);
             m_mn_fil.push_back(rot);
-            auto* r = new wxStaticText(this, wxID_ANY, tx(rot));
+            auto* r = new wxStaticText(m_rolo, wxID_ANY, tx(rot));
             if (hex.size() == 7 && hex[0] == '#') {
                 wxColour cc(tx(hex));
                 if (cc.IsOk()) {
@@ -267,7 +275,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
                 }
             }
             m_mn_grade->Add(r, 0, wxALIGN_CENTER_VERTICAL);
-            auto* ch = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(260), -1));
+            auto* ch = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(260), -1));
             ch->Append(tx("Como no arquivo"));
             ch->SetSelection(0);
             m_mn_escolhas.push_back(ch);
@@ -275,30 +283,30 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
         }
     }
     m_caixa_mn->Add(m_mn_grade, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
-    auto* r_rec = new wxStaticText(this, wxID_ANY, tx("Recado para a Mochila de Nerd"));
+    auto* r_rec = new wxStaticText(m_rolo, wxID_ANY, tx("Recado para a Mochila de Nerd"));
     r_rec->SetForegroundColour(CINZA);
     m_caixa_mn->Add(r_rec, 0, wxBOTTOM, FromDIP(4));
-    m_mn_recado = new wxTextCtrl(this, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(48)), wxTE_MULTILINE);
+    m_mn_recado = new wxTextCtrl(m_rolo, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(420), FromDIP(48)), wxTE_MULTILINE);
     m_mn_recado->SetHint(tx("Acabamento, suporte, algo que precisa saber desta placa..."));
     m_caixa_mn->Add(m_mn_recado, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
     dir->Add(m_caixa_mn, 0, wxEXPAND);
 
     // Quantidade e como dividir
-    auto* r_qtd = new wxStaticText(this, wxID_ANY, tx("Quantidade"));
+    auto* r_qtd = new wxStaticText(m_rolo, wxID_ANY, tx("Quantidade"));
     r_qtd->SetFont(r_qtd->GetFont().Bold());
     dir->Add(r_qtd, 0, wxBOTTOM, FromDIP(4));
     auto* l_qtd = new wxBoxSizer(wxHORIZONTAL);
-    m_qtd = new wxSpinCtrl(this, wxID_ANY, "1", wxDefaultPosition, wxSize(FromDIP(90), -1), wxSP_ARROW_KEYS, 1, 200, 1);
+    m_qtd = new wxSpinCtrl(m_rolo, wxID_ANY, "1", wxDefaultPosition, wxSize(FromDIP(90), -1), wxSP_ARROW_KEYS, 1, 200, 1);
     m_qtd->SetFont(m_qtd->GetFont().Bold().Scaled(1.2f));
     l_qtd->Add(m_qtd, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(12));
-    m_total = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    m_total = new wxStaticText(m_rolo, wxID_ANY, wxEmptyString);
     m_total->SetForegroundColour(CINZA);
     l_qtd->Add(m_total, 1, wxALIGN_CENTER_VERTICAL);
     dir->Add(l_qtd, 0, wxEXPAND | wxBOTTOM, FromDIP(10));
-    m_r_dividir = new wxStaticText(this, wxID_ANY, tx("Dividir entre"));
+    m_r_dividir = new wxStaticText(m_rolo, wxID_ANY, tx("Dividir entre"));
     m_r_dividir->SetForegroundColour(CINZA);
     dir->Add(m_r_dividir, 0, wxBOTTOM, FromDIP(4));
-    m_dividir = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_dividir = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_dividir->Append(tx("As impressoras livres (mais rápido)"));
     m_dividir->Append(tx("Uma impressora, uma depois da outra"));
     m_dividir->SetSelection(0);
@@ -307,7 +315,10 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     m_qtd->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { atualizar(); });
     m_dividir->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     topo->Add(dir, 1, wxEXPAND);
-    raiz->Add(topo, 0, wxEXPAND | wxALL, b);
+    auto* corpo = new wxBoxSizer(wxVERTICAL);
+    corpo->Add(topo, 0, wxEXPAND | wxALL, b);
+    m_rolo->SetSizer(corpo);
+    raiz->Add(m_rolo, 1, wxEXPAND);
 
     raiz->Add(new wxStaticLine(this), 0, wxEXPAND | wxLEFT | wxRIGHT, b);
     m_dica = new wxStaticText(this, wxID_ANY, wxEmptyString);
@@ -355,14 +366,34 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     }
     if (m_placas) trocar_placas(m_todas);
     trocar_onde(s_ultimo_onde >= 0 ? s_ultimo_onde : (m_portal ? 0 : 1));
-    Fit();
+    ajustar_altura();
     CentreOnParent();
     wxGetApp().UpdateDlgDarkUI(this);
 }
 
+// Cabe na tela: o meio mostra tudo quando dá; quando passa de 90% da altura, a janela para ali e o meio rola.
+void StudioImprimirDialog::ajustar_altura()
+{
+    if (!m_rolo) { Fit(); return; }
+    const wxSize dentro = m_rolo->GetSizer()->GetMinSize();
+    m_rolo->SetMinSize(wxSize(dentro.x + wxSystemSettings::GetMetric(wxSYS_VSCROLL_X, this), dentro.y));
+    Fit();
+    int idx = wxDisplay::GetFromWindow(this);
+    if (idx == wxNOT_FOUND) idx = 0;
+    const int maxh = int(wxDisplay((unsigned) idx).GetClientArea().GetHeight() * 0.9);
+    if (GetSize().y > maxh) {
+        m_rolo->SetMinSize(wxSize(m_rolo->GetMinSize().x, FromDIP(120)));
+        SetSize(GetSize().x, maxh);
+        if (GetPosition().y < 0 || GetPosition().y + maxh > wxDisplay((unsigned) idx).GetClientArea().GetBottom())
+            CentreOnParent(wxVERTICAL);
+    }
+    Layout();
+    m_rolo->FitInside();
+}
+
 void StudioImprimirDialog::on_dpi_changed(const wxRect&)
 {
-    Fit();
+    ajustar_altura();
     Refresh();
 }
 
@@ -669,7 +700,7 @@ void StudioImprimirDialog::atualizar()
     m_ok->Enable(pode);
     m_ok->SetStyle(pode ? ButtonStyle::Confirm : ButtonStyle::Disabled, ButtonType::Choice);
     Layout();
-    Fit();
+    ajustar_altura();
 }
 
 std::vector<int> StudioImprimirDialog::placas_marcadas() const
@@ -1062,7 +1093,7 @@ void StudioImprimirDialog::atualizar_mochila()
     m_ok->Enable(pode);
     m_ok->SetStyle(pode ? ButtonStyle::Confirm : ButtonStyle::Disabled, ButtonType::Choice);
     Layout();
-    Fit();
+    ajustar_altura();
 }
 
 void StudioImprimirDialog::confirmar_mochila()

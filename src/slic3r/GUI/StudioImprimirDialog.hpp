@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "GUI_Utils.hpp"
+#include <wx/scrolwin.h>
 
 class wxStaticText;
 class wxChoice;
@@ -43,6 +44,7 @@ public:
 
 protected:
     void on_dpi_changed(const wxRect& suggested_rect) override;
+    void ajustar_altura();
 
 private:
     struct Imp { std::string chave, nome, situacao; bool livre{false}; };
@@ -56,6 +58,7 @@ private:
     std::vector<double> m_gramas_placa;
     std::vector<bool> m_fatiada;
     wxCheckListBox*  m_placas{nullptr};
+    wxScrolledWindow* m_rolo{nullptr};   // 1.12.18: o meio da janela rola
     Button*          m_bt_esta{nullptr};
     Button*          m_bt_todas{nullptr};
     wxStaticText*    m_nome{nullptr};
