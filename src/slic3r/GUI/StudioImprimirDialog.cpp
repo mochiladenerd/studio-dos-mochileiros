@@ -108,6 +108,205 @@ std::string situacao_do_portal(const std::string& estado, bool online)
     return estado.empty() ? "ligada" : estado;
 }
 
+
+
+// ---- 1.12.20: a barra de progresso do "Pôr no pedido" (Hugo, 22/12/2026: "quando eu mandar pôr na mesa, poderia ter
+// uma barra de progresso para eu ver a evolução, pois às vezes demora muito"; "coloque barra de rolagem"). Janela solta,
+// sem travar o Studio: a lista das placas fica numa caixa de altura fixa que rola e acompanha a placa que está subindo.
+class ProgressoMN : public wxDialog
+{
+public:
+    bool parar{false};
+
+    ProgressoMN(wxWindow* pai, const std::string& titulo, const std::vector<std::string>& nomes)
+        : wxDialog(pai, wxID_ANY, wxString::FromUTF8("Imprimir na Mochila de Nerd"), wxDefaultPosition, wxDefaultSize,
+                   wxCAPTION | wxCLOSE_BOX | wxFRAME_FLOAT_ON_PARENT)
+    {
+        SetBackgroundColour(*wxWHITE);
+        auto* raiz = new wxBoxSizer(wxVERTICAL);
+        auto* t = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(titulo));
+        t->SetFont(t->GetFont().Bold().Scaled(1.2f));
+        raiz->Add(t, 0, wxALL, FromDIP(14));
+        raiz->Add(new wxStaticLine(this), 0, wxEXPAND);
+        auto* l1 = new wxBoxSizer(wxHORIZONTAL);
+        m_conta = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        m_conta->SetFont(m_conta->GetFont().Bold());
+        l1->Add(m_conta, 1, wxALIGN_CENTER_VERTICAL);
+        m_falta = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        m_falta->SetForegroundColour(wxColour(102, 102, 119));
+        l1->Add(m_falta, 0, wxALIGN_CENTER_VERTICAL);
+        raiz->Add(l1, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
+        m_geral = new wxGauge(this, wxID_ANY, 1000, wxDefaultPosition, wxSize(-1, FromDIP(12)));
+        raiz->Add(m_geral, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(14) / 2 + 2);
+
+        m_lista = new wxScrolledWindow(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(500), FromDIP(250)), wxVSCROLL | wxBORDER_SIMPLE);
+        m_lista->SetScrollRate(0, FromDIP(8));
+        m_lista->SetBackgroundColour(*wxWHITE);
+        auto* ls = new wxBoxSizer(wxVERTICAL);
+        for (size_t k = 0; k < nomes.size(); ++k) {
+            auto* lin = new wxPanel(m_lista, wxID_ANY);
+            auto* h = new wxBoxSizer(wxHORIZONTAL);
+            auto* n = new wxStaticText(lin, wxID_ANY, wxString::FromUTF8(nomes[k]), wxDefaultPosition, wxDefaultSize, wxST_ELLIPSIZE_END);
+            n->SetMinSize(wxSize(FromDIP(150), -1));
+            h->Add(n, 1, wxALIGN_CENTER_VERTICAL);
+            auto* g = new wxGauge(lin, wxID_ANY, 1000, wxDefaultPosition, wxSize(FromDIP(110), FromDIP(6)));
+            g->Hide();
+            h->Add(g, 0, wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT, FromDIP(8));
+            auto* st = new wxStaticText(lin, wxID_ANY, wxString::FromUTF8("na vez"));
+            st->SetForegroundColour(wxColour(136, 136, 153));
+            st->SetMinSize(wxSize(FromDIP(110), -1));
+            h->Add(st, 0, wxALIGN_CENTER_VERTICAL);
+            auto* b = new wxBoxSizer(wxVERTICAL);
+            b->Add(h, 0, wxEXPAND | wxALL, FromDIP(6));
+            lin->SetSizer(b);
+            ls->Add(lin, 0, wxEXPAND);
+            if (k + 1 < nomes.size()) ls->Add(new wxStaticLine(m_lista), 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(6));
+            m_linhas.push_back({lin, g, st});
+        }
+        m_lista->SetSizer(ls);
+        m_lista->FitInside();
+        // Quem rola a lista para de ser acompanhado até voltar ao fim
+        auto rolou = [this](wxEvent& e) {
+            e.Skip();
+            CallAfter([this]() {
+                int ppu = 1;
+                m_lista->GetScrollPixelsPerUnit(nullptr, &ppu);
+                const int topo = m_lista->GetViewStart().y * ppu;
+                m_seguir = topo + m_lista->GetClientSize().y >= m_lista->GetVirtualSize().y - FromDIP(4);
+            });
+        };
+        m_lista->Bind(wxEVT_SCROLLWIN_THUMBTRACK, rolou);
+        m_lista->Bind(wxEVT_SCROLLWIN_THUMBRELEASE, rolou);
+        m_lista->Bind(wxEVT_SCROLLWIN_LINEUP, rolou);
+        m_lista->Bind(wxEVT_SCROLLWIN_LINEDOWN, rolou);
+        m_lista->Bind(wxEVT_SCROLLWIN_PAGEUP, rolou);
+        m_lista->Bind(wxEVT_SCROLLWIN_PAGEDOWN, rolou);
+        m_lista->Bind(wxEVT_MOUSEWHEEL, rolou);
+        raiz->Add(m_lista, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
+        auto* dica = new wxStaticText(this, wxID_ANY, wxString::FromUTF8(
+            "Pode continuar usando o Studio. Se rolar a lista, ela para de acompanhar a placa que está subindo até voltar ao fim."));
+        dica->SetForegroundColour(wxColour(102, 102, 119));
+        dica->Wrap(FromDIP(500));
+        raiz->Add(dica, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
+        raiz->Add(new wxStaticLine(this), 0, wxEXPAND | wxTOP, FromDIP(14));
+        auto* bts = new wxBoxSizer(wxHORIZONTAL);
+        auto* esconder = new Button(this, wxString::FromUTF8("Esconder (continua enviando)"));
+        esconder->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+        esconder->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Hide(); });
+        bts->Add(esconder, 0, wxRIGHT, FromDIP(8));
+        m_bt_parar = new Button(this, wxString::FromUTF8("Parar as que faltam"));
+        m_bt_parar->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+        m_bt_parar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+            parar = true;
+            m_bt_parar->Enable(false);
+            m_falta->SetLabel(wxString::FromUTF8("parando depois desta placa..."));
+            Layout();
+        });
+        bts->Add(m_bt_parar, 0);
+        raiz->Add(bts, 0, wxALL, FromDIP(14));
+        Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& e) { if (e.CanVeto()) { Hide(); e.Veto(); } else e.Skip(); });
+        SetSizerAndFit(raiz);
+        wxGetApp().UpdateDlgDarkUI(this);
+        CentreOnParent();
+        m_total_placas = (int) nomes.size();
+        contar();
+    }
+
+    // Antes de subir: o Studio ainda prepara o arquivo de cada placa
+    void preparando(size_t k)
+    {
+        situacao(k, "preparando o arquivo", wxColour(240, 122, 16));
+        contar();
+        Update();
+    }
+    void tamanho(size_t k, size_t bytes)
+    {
+        if (k >= m_bytes.size()) m_bytes.resize(k + 1, 0);
+        m_bytes[k] = bytes;
+        situacao(k, "na vez", wxColour(136, 136, 153));
+    }
+    void subindo(size_t k, size_t agora, size_t total)
+    {
+        if (k >= m_linhas.size()) return;
+        if (!m_inicio_ms) m_inicio_ms = ms();
+        if (total) { if (k >= m_bytes.size()) m_bytes.resize(k + 1, 0); m_bytes[k] = total; }
+        m_atual = agora;
+        m_k = k;
+        auto& l = m_linhas[k];
+        if (!l.barra->IsShown()) { l.barra->Show(); l.painel->Layout(); }
+        const int pct = total ? (int) (agora * 100 / total) : 0;
+        l.barra->SetValue(total ? (int) (agora * 1000 / total) : 0);
+        situacao(k, "enviando " + std::to_string(pct) + "%", wxColour(240, 122, 16));
+        contar();
+    }
+    void feita(size_t k)
+    {
+        if (k >= m_linhas.size()) return;
+        m_feitas = (int) k + 1;
+        m_enviados_antes += k < m_bytes.size() ? m_bytes[k] : 0;
+        m_atual = 0;
+        m_linhas[k].barra->Hide();
+        situacao(k, "✓ no pedido", wxColour(47, 138, 69));
+        contar();
+    }
+    void falhou(size_t k)
+    {
+        if (k < m_linhas.size()) { m_linhas[k].barra->Hide(); situacao(k, "não foi", wxColour(179, 51, 51)); }
+    }
+
+private:
+    struct Linha { wxPanel* painel; wxGauge* barra; wxStaticText* situacao; };
+    std::vector<Linha> m_linhas;
+    std::vector<size_t> m_bytes;
+    wxStaticText* m_conta{nullptr};
+    wxStaticText* m_falta{nullptr};
+    wxGauge* m_geral{nullptr};
+    wxScrolledWindow* m_lista{nullptr};
+    Button* m_bt_parar{nullptr};
+    bool m_seguir{true};
+    int m_total_placas{0}, m_feitas{0};
+    size_t m_k{0}, m_atual{0}, m_enviados_antes{0};
+    long long m_inicio_ms{0};
+
+    static long long ms() { return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+    static std::string mb(size_t b) { char t[32]; snprintf(t, sizeof(t), "%.0f MB", b / 1048576.0); return t; }
+
+    void situacao(size_t k, const std::string& s, const wxColour& c)
+    {
+        if (k >= m_linhas.size()) return;
+        m_linhas[k].situacao->SetLabel(wxString::FromUTF8(s));
+        m_linhas[k].situacao->SetForegroundColour(c);
+        m_linhas[k].painel->Layout();
+        if (m_seguir) {   // mostra a linha que mudou, com uma de folga em cima
+            int ppu = 1;
+            m_lista->GetScrollPixelsPerUnit(nullptr, &ppu);
+            const int y = m_linhas[k].painel->GetPosition().y + m_lista->GetViewStart().y * ppu;
+            const int alvo = std::max(0, y - m_linhas[k].painel->GetSize().y);
+            m_lista->Scroll(-1, alvo / std::max(1, ppu));
+        }
+    }
+    void contar()
+    {
+        size_t total = 0;
+        for (size_t b : m_bytes) total += b;
+        const size_t enviado = m_enviados_antes + m_atual;
+        m_conta->SetLabel(wxString::FromUTF8(std::to_string(m_feitas) + " de " + std::to_string(m_total_placas) + " placas"));
+        std::string f;
+        if (total && enviado) {
+            f = mb(enviado) + " de " + mb(total);
+            const long long passou = m_inicio_ms ? ms() - m_inicio_ms : 0;
+            if (passou > 3000 && enviado > 0) {
+                const double resta_s = (double) (total - std::min(total, enviado)) * passou / enviado / 1000.0;
+                f += resta_s < 60 ? " - falta menos de 1 min" : " - falta cerca de " + std::to_string((int) (resta_s / 60 + 0.5)) + " min";
+            }
+        }
+        if (!parar) m_falta->SetLabel(wxString::FromUTF8(f));
+        const double frac = total ? (double) enviado / total : (m_total_placas ? (double) m_feitas / m_total_placas : 0);
+        m_geral->SetValue((int) std::min(1000.0, frac * 1000));
+        Layout();
+    }
+};
+
 } // namespace
 
 // 1.12.16: a última escolha de "Onde imprimir" nesta sessão (a janela reabre depois de fatiar as placas que faltam)
@@ -1123,8 +1322,18 @@ void StudioImprimirDialog::confirmar_mochila()
     // Cada placa vira um .gcode.3mf próprio (o arquivo temporário do Orca muda a cada envio), guardado junto da fila
     struct Uma { std::string arquivo, nome; int placa; int tempo; double gramas; json cores; };
     auto lista = std::make_shared<std::vector<Uma>>();
+    std::vector<std::string> nomes_prog;
+    for (int idx : placas) nomes_prog.push_back(placas.size() > 1 ? "Placa " + std::to_string(idx + 1) : m_projeto);
+    const std::string onde_prog = pedido == "novo" ? "num pedido novo" : "no pedido " + pedido;
+    auto* prog = new ProgressoMN(wxGetApp().mainframe, (placas.size() > 1 ? "Pondo " + std::to_string(placas.size()) + " placas "
+                                                                          : std::string("Pondo a placa ")) + onde_prog, nomes_prog);
+    prog->Show();
+    prog->Update();
+    wxWeakRef<ProgressoMN> wp(prog);
     for (int idx : placas) {
+        prog->preparando(lista->size());
         if (m_plater->send_gcode(idx) < 0) {
+            prog->Destroy();
             MessageDialog dlg(this, _L("Abnormal print file data. Please slice again"), tx("Imprimir na Mochila de Nerd"), wxOK | wxICON_ERROR);
             dlg.ShowModal();
             return;
@@ -1136,6 +1345,7 @@ void StudioImprimirDialog::confirmar_mochila()
         boost::system::error_code ec;
         fs::copy_file(dados._3mf_path, fs::path(destino), fs::copy_options::overwrite_existing, ec);
         if (ec) {
+            prog->Destroy();
             MessageDialog dlg(this, tx("Não deu para preparar o arquivo da placa: " + ec.message()), tx("Imprimir na Mochila de Nerd"),
                               wxOK | wxICON_ERROR);
             dlg.ShowModal();
@@ -1157,17 +1367,53 @@ void StudioImprimirDialog::confirmar_mochila()
                 if (usados.empty() || std::find(usados.begin(), usados.end(), m_mn_ext[k]) != usados.end())
                     cores_da_placa.push_back(cores[k]);
         }
+        prog->tamanho(lista->size(), (size_t) fs::file_size(fs::path(destino), ec));
         lista->push_back({destino, m_projeto + (placas.size() > 1 ? " - placa " + std::to_string(idx + 1) : ""), idx + 1, t, g,
                           cores_da_placa});
     }
-    m_enviando = true;
-    atualizar();
+    // 1.12.20: a janela Imprimir como Mochileiro fecha e o envio segue na janela de progresso (o Studio fica livre)
     const std::string modelo = m_modelo_nome;
-    wxWeakRef<StudioImprimirDialog> eu(this);
+    EndModal(wxID_OK);
     // Uma de cada vez: a primeira abre o pedido (ou entra no escolhido) e as outras vão para o mesmo
     auto proxima = std::make_shared<std::function<void(size_t, std::string)>>();
-    *proxima = [eu, lista, proxima, qtd, cores, recado, modelo](size_t k, std::string pedido) {
+    auto acabar = std::make_shared<std::function<void(size_t, int, bool, std::string)>>();
+    *acabar = [wp, lista, proxima, acabar](size_t feitas, int pid, bool deu, std::string msg) {
+        boost::system::error_code ec;
+        for (size_t r = feitas; r < lista->size(); ++r) fs::remove(fs::path((*lista)[r].arquivo), ec);
+        const bool parou = wp && wp->parar && feitas < lista->size();
+        if (wp) wp->Destroy();
+        const size_t total = lista->size();
+        // Solta a corrente (as funções guardavam a si mesmas). A conversa com quem usa vai num CallAfter próprio,
+        // depois de soltar: uma janela modal aqui dentro rodaria o CallAfter e apagaria esta função no meio.
+        auto p_ = proxima;
+        auto a_ = acabar;
+        wxGetApp().CallAfter([p_, a_, feitas, total, pid, deu, msg, parou]() {
+            *p_ = nullptr;
+            *a_ = nullptr;
+            wxWindow* pai = wxGetApp().mainframe;
+            if (!deu && !feitas) {
+                MessageDialog dlg(pai, tx(msg.empty() ? "O portal não aceitou." : msg), tx("Imprimir na Mochila de Nerd"), wxOK | wxICON_ERROR);
+                dlg.ShowModal();
+                return;
+            }
+            std::string texto = msg;
+            if (parou)
+                texto = "Parei: " + std::to_string(feitas) + " de " + std::to_string(total) + " placas ficaram no pedido.";
+            else if (!deu)
+                texto = std::to_string(feitas) + " de " + std::to_string(total) + " placas ficaram no pedido. A seguinte não foi: " + msg;
+            if (!pid) return;
+            MessageDialog dlg(pai, tx(texto + "\n\nVer o pedido agora?"), tx("Imprimir na Mochila de Nerd"),
+                              wxYES_NO | (deu || parou ? wxICON_INFORMATION : wxICON_WARNING));
+            if (dlg.ShowModal() == wxID_YES)
+                wxGetApp().CallAfter([pid]() { StudioMochilaPanel::abrir_pedidos(pid); });
+            else
+                StudioPedidosMN::avisar_que_mudou(pid);
+        });
+    };
+    auto ultimo_pid = std::make_shared<int>(0);
+    *proxima = [wp, lista, proxima, acabar, ultimo_pid, qtd, cores, recado, modelo](size_t k, std::string pedido) {
         if (k >= lista->size()) return;
+        if (wp && wp->parar && k > 0) { (*acabar)(k, *ultimo_pid, true, ""); return; }
         const Uma& u = (*lista)[k];
         std::vector<std::pair<std::string, std::string>> campos = {
             {"nome", u.nome}, {"placa", std::to_string(u.placa)}, {"modelo", modelo}, {"quantidade", std::to_string(qtd)},
@@ -1176,8 +1422,9 @@ void StudioImprimirDialog::confirmar_mochila()
         snprintf(g, sizeof(g), "%.2f", u.gramas);
         campos.emplace_back("gramas", g);
         const std::string arquivo = u.arquivo;
+        if (wp) wp->subindo(k, 0, 0);
         StudioMN::post_arquivo("/api/v1/mochila/item", arquivo, u.nome + ".gcode.3mf", campos,
-                               [eu, lista, proxima, k, arquivo](bool ok, std::string corpo) {
+                               [wp, lista, proxima, acabar, ultimo_pid, k, arquivo](bool ok, std::string corpo) {
             boost::system::error_code ec;
             fs::remove(fs::path(arquivo), ec);
             bool deu = false;
@@ -1191,27 +1438,19 @@ void StudioImprimirDialog::confirmar_mochila()
                     pid = j.contains("pedido") && j["pedido"].is_number() ? j["pedido"].get<int>() : 0;
                 } catch (...) { msg = "O portal não respondeu do jeito esperado."; }
             }
-            if (deu && k + 1 < lista->size()) {
-                (*proxima)(k + 1, std::to_string(pid));
-                return;
-            }
-            for (size_t r = k + 1; r < lista->size(); ++r) fs::remove(fs::path((*lista)[r].arquivo), ec);
-            *proxima = nullptr;   // solta a corrente (a função guardava a si mesma)
-            wxWindow* pai = eu ? static_cast<wxWindow*>(eu.get()) : static_cast<wxWindow*>(wxGetApp().mainframe);
             if (!deu) {
-                MessageDialog dlg(pai, tx(msg.empty() ? "O portal não aceitou." : msg), tx("Imprimir na Mochila de Nerd"), wxOK | wxICON_ERROR);
-                dlg.ShowModal();
-                if (eu) { eu->m_enviando = false; eu->atualizar(); }
+                if (wp) wp->falhou(k);
+                (*acabar)(k, *ultimo_pid, false, msg);
                 return;
             }
-            MessageDialog dlg(pai, tx(msg + "\n\nVer o pedido agora?"), tx("Imprimir na Mochila de Nerd"), wxYES_NO | wxICON_INFORMATION);
-            const bool ver = dlg.ShowModal() == wxID_YES;
-            if (eu) eu->EndModal(wxID_OK);
-            if (ver)
-                wxGetApp().CallAfter([pid]() { StudioMochilaPanel::abrir_pedidos(pid); });
-            else
-                StudioPedidosMN::avisar_que_mudou(pid);
-        });
+            if (pid) *ultimo_pid = pid;
+            if (wp) wp->feita(k);
+            if (k + 1 < lista->size()) {
+                (*proxima)(k + 1, std::to_string(*ultimo_pid));
+                return;
+            }
+            (*acabar)(k + 1, *ultimo_pid, true, msg);
+        }, [wp, k](size_t agora, size_t total) { if (wp) wp->subindo(k, agora, total); });
     };
     (*proxima)(0, pedido);
 }

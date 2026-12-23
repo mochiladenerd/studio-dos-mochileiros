@@ -1650,7 +1650,16 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
         barra->Add(aba, 0, wxRIGHT, FromDIP(6));
         m_botoes_aba.push_back(aba);
     }
-    principal->Add(barra, 0, wxLEFT | wxRIGHT | wxTOP, borda);
+    // 1.12.20: ⟳ Atualizar na mesma linha das abas, à direita, com a hora da última busca
+    barra->AddStretchSpacer();
+    m_atualizado = new wxStaticText(this, wxID_ANY, wxEmptyString);
+    m_atualizado->SetForegroundColour(CINZA);
+    barra->Add(m_atualizado, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+    m_bt_atualizar = new wxButton(this, wxID_ANY, tx("⟳ Atualizar"));
+    m_bt_atualizar->SetToolTip(tx("Busca de novo o que está nesta aba (também F5). Ela se atualiza sozinha a cada minuto."));
+    m_bt_atualizar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { atualizar_aba_aberta(); });
+    barra->Add(m_bt_atualizar, 0, wxALIGN_CENTER_VERTICAL);
+    principal->Add(barra, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, borda);
     auto* linha_aba = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(3)));
     linha_aba->SetBackgroundColour(LARANJA);
     principal->Add(linha_aba, 0, wxEXPAND | wxLEFT | wxRIGHT, borda);
@@ -1688,8 +1697,48 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
         if (e.IsShown()) atualizar();
         e.Skip();
     });
+    m_minuto = new wxTimer(this);
+    Bind(wxEVT_TIMER, [this](wxTimerEvent&) { if (IsShownOnScreen()) atualizar_aba_aberta(); }, m_minuto->GetId());
+    m_minuto->Start(60000);
+    Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& e) {
+        if (e.GetKeyCode() == WXK_F5 && IsShownOnScreen()) { atualizar_aba_aberta(); return; }
+        e.Skip();
+    });
     ligar_o_aviso_do_envio();
     atualizar();
+}
+
+void StudioMochilaPanel::atualizar_aba_aberta()
+{
+    if (m_atualizando || !m_abas || !m_bt_atualizar) return;
+    m_atualizando = true;
+    m_bt_atualizar->SetLabel(tx("⟳ Atualizando..."));
+    m_bt_atualizar->Enable(false);
+    wxWeakRef<StudioMochilaPanel> eu(this);
+    auto terminou = [eu]() {
+        if (!eu) return;
+        eu->m_atualizando = false;
+        eu->m_bt_atualizar->SetLabel(tx("⟳ Atualizar"));
+        eu->m_bt_atualizar->Enable(true);
+        const std::time_t t = std::time(nullptr);
+        char h[16];
+        std::strftime(h, sizeof(h), "%H:%M", std::localtime(&t));
+        eu->m_atualizado->SetLabel(tx(std::string("atualizado às ") + h));
+        eu->Layout();
+    };
+    const int i = m_abas->GetSelection();
+    if (i < 0) { terminou(); return; }
+    if (auto* pedidos = dynamic_cast<StudioPedidosMN*>(m_abas->GetPage(i))) {
+        pedidos->recarregar(terminou);
+        return;
+    }
+    if (i == 0) {   // a fila: as impressoras das marcas e a Fila da Farm também
+        StudioMarcas::atualizar_em_segundo_plano();
+        m_farm_quando = 0;
+        consultar_farm();
+    }
+    atualizar();
+    wxGetApp().CallAfter(terminou);
 }
 
 void StudioMochilaPanel::abrir_conexoes()
@@ -2154,7 +2203,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Imprimir na Mochila de Nerd: cada placa leva só as cores que ela usa de verdade (1.12.19)\n• Pedidos na Mochila de Nerd: o orçamento chega com Aprovar, Não aprovar e Tenho dúvida (1.12.19)\n• A janela Imprimir como Mochileiro rola quando não cabe na tela: os botões ficam sempre à vista (1.12.19)\n• Na fila deste computador, a impressora que terminou fica Mesa com peça até alguém confirmar ✓ Mesa limpa (1.12.18)\n• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Pedidos na Mochila de Nerd: placas agrupadas por projeto, cores em bolinhas e nada passa da tela (1.12.20)\n• Pôr no pedido mostra uma barra de progresso placa a placa, e o Studio fica livre enquanto envia (1.12.20)\n• ⟳ Atualizar nas abas da Mochila de Nerd 3D (também F5), e elas se atualizam sozinhas a cada minuto (1.12.20)\n• Imprimir na Mochila de Nerd: cada placa leva só as cores que ela usa de verdade (1.12.19)\n• Pedidos na Mochila de Nerd: o orçamento chega com Aprovar, Não aprovar e Tenho dúvida (1.12.19)\n• A janela Imprimir como Mochileiro rola quando não cabe na tela: os botões ficam sempre à vista (1.12.19)\n• Na fila deste computador, a impressora que terminou fica Mesa com peça até alguém confirmar ✓ Mesa limpa (1.12.18)\n• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
                                                      "• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
                                                      "• Minha Fábrica na Plataforma de A a Z com o nome do Dispositivo, e a situação real das impressoras deste computador (1.12.16)\n"
                                                      "• Todas as placas de uma vez: Imprimir como Mochileiro com Placas: Todas, pelo portal (uma ordem) ou na fila deste computador (um grupo) (1.12.15)\n"

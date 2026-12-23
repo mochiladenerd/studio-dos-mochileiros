@@ -165,6 +165,12 @@ private:
     wxSimplebook*         m_abas{nullptr};
     std::vector<wxPanel*> m_botoes_aba;   // 1.12.09: as abas grandes (a escolhida em laranja)
     void                  escolher_aba(int i);
+    // 1.12.20 (Hugo, 22/12/2026: "poderia ter um botão atualizar ... ou em todas as abas"): busca de novo só a aba aberta
+    wxStaticText*         m_atualizado{nullptr};
+    wxButton*             m_bt_atualizar{nullptr};
+    wxTimer*              m_minuto{nullptr};
+    bool                  m_atualizando{false};
+    void                  atualizar_aba_aberta();
 
     // Fila
     wxScrolledWindow* m_lista{nullptr};

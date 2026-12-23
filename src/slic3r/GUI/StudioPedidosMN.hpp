@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <string>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -28,7 +29,8 @@ namespace StudioMN {
 void get(const std::string& caminho, std::function<void(bool, std::string)> fim);
 void post_json(const std::string& caminho, const std::string& corpo, std::function<void(bool, std::string)> fim);
 void post_arquivo(const std::string& caminho, const std::string& arquivo, const std::string& nome_arquivo,
-                  const std::vector<std::pair<std::string, std::string>>& campos, std::function<void(bool, std::string)> fim);
+                  const std::vector<std::pair<std::string, std::string>>& campos, std::function<void(bool, std::string)> fim,
+                  std::function<void(size_t, size_t)> progresso = {});   // 1.12.20: (bytes enviados, total), já na tela
 // 1.12.17 (Hugo, 21/12/2026: "quando der erro, carregar uma tela pedindo para enviar a mensagem de erro para o portal"):
 // a janela "Não deu para imprimir" com o botão Mandar o erro para o portal (vai junto o registro do Studio). Uma por vez.
 void oferecer_erro(const std::string& contexto, const std::string& mensagem, const std::string& impressora);
@@ -43,11 +45,16 @@ public:
     explicit StudioPedidosMN(wxWindow* pai);
     ~StudioPedidosMN() override;
     void recarregar();
+    // 1.12.20: o ⟳ Atualizar da aba avisa quando terminou de buscar
+    void recarregar(std::function<void()> fim);
     // A janela Imprimir como Mochileiro avisa quando pôs um item, para a aba já mostrar o pedido.
     static void avisar_que_mudou(int pedido = 0);
 
 private:
-    wxListBox*        m_lista{nullptr};
+    wxScrolledWindow* m_cartoes{nullptr};   // 1.12.20: os pedidos em cartões (Em aberto / Já enviados)
+    wxBoxSizer*       m_cart{nullptr};
+    std::set<std::string> m_fechados;       // os grupos de placas fechados (▸) pelo nome do projeto
+    std::vector<std::function<void()>> m_depois;
     wxScrolledWindow* m_detalhe{nullptr};
     wxBoxSizer*       m_det{nullptr};
     wxStaticText*     m_estado{nullptr};
