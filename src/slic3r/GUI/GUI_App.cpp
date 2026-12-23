@@ -6704,6 +6704,7 @@ void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::str
         http.form_add(kv.first, kv.second);
     http.form_add_file("arquivo", boost::filesystem::path(caminho_3mf), (nome.empty() ? "placa" : nome) + ".3mf")
         .on_complete([this, fim](std::string body, unsigned) {
+            CallAfter([this]() { studio_mesa_suja_json.clear(); });
             std::string msg = "Enviado para a Farm.";
             bool ok = true;
             try {
@@ -6716,7 +6717,41 @@ void GUI_App::studio_mandar_para_a_farm(const std::string& serie, const std::str
         .on_error([this, fim](std::string body, std::string erro, unsigned status) {
             std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros."
                                             : (status == 0 ? "Sem conexão com o portal agora." : "O portal não aceitou o envio.");
-            try { msg = json::parse(body).value("message", msg); } catch (...) {}
+            std::string suja;
+            try {
+                auto j = json::parse(body);
+                msg = j.value("message", msg);
+                if (j.value("mesa_suja", false)) suja = body;   // 1.12.21: a janela da mesa limpa lê daqui
+            } catch (...) {}
+            CallAfter([this, fim, msg, suja]() { studio_mesa_suja_json = suja; fim(false, msg); });
+        })
+        .perform();
+}
+
+void GUI_App::studio_mesa_limpa(const std::string& serie, std::function<void(bool, std::string)> fim)
+{
+    auto nuvem = studio_nuvem();
+    const std::string token = nuvem ? nuvem->get_access_token() : "";
+    if (!nuvem || token.empty()) {
+        fim(false, "Entre com a conta dos Mochileiros para marcar a mesa limpa.");
+        return;
+    }
+    json corpo = {{"serie", serie}};
+    Http::post(nuvem->get_cloud_service_host() + "/api/v1/farm/mesa-limpa")
+        .header("Authorization", "Bearer " + token)
+        .header("Content-Type", "application/json")
+        .timeout_connect(10)
+        .timeout_max(30)
+        .set_post_body(corpo.dump())
+        .on_complete([this, fim](std::string body, unsigned) {
+            bool ok = false;
+            std::string msg = "O portal não respondeu direito. Tente de novo.";
+            try { auto j = json::parse(body); ok = j.value("ok", false); msg = j.value("texto", msg); } catch (...) {}
+            CallAfter([fim, ok, msg]() { fim(ok, msg); });
+        })
+        .on_error([this, fim](std::string body, std::string, unsigned status) {
+            std::string msg = status == 401 ? "Entre de novo com a conta dos Mochileiros." : "O portal não marcou a mesa limpa agora.";
+            try { msg = json::parse(body).value("texto", msg); } catch (...) {}
             CallAfter([fim, msg]() { fim(false, msg); });
         })
         .perform();

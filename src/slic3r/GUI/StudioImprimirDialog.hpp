@@ -41,13 +41,18 @@ public:
     // 1.12.15: a janelinha "Fatiando as placas que faltam" (uma linha por placa), enquanto o Studio fatia o projeto todo
     static void fatiando(Plater* plater);
     static void fim_do_fatiando();
+    // 1.12.21 (Hugo, 23/12/2026: "deseja limpar a mesa agora e enviar?"): a pergunta da mesa ainda com a peça.
+    // Devolve 1 = Mesa limpa, mandar agora; 2 = Abrir na Fila da Farm (já abre o navegador); 0 = Cancelar.
+    static int perguntar_mesa_limpa(wxWindow* pai, const std::string& impressora, const std::string& ultima,
+                                    const std::string& terminou_em, const std::string& o_que, bool pode_limpar);
 
 protected:
     void on_dpi_changed(const wxRect& suggested_rect) override;
     void ajustar_altura();
 
 private:
-    struct Imp { std::string chave, nome, situacao; bool livre{false}; };
+    struct Imp { std::string chave, nome, situacao; bool livre{false}; bool suja{false}; std::string ultima, terminou; };
+    std::string      m_mesa_limpa_de;   // 1.12.21: a impressora cuja mesa já foi marcada limpa nesta janela
 
     Plater*          m_plater{nullptr};
     int              m_placa{1};

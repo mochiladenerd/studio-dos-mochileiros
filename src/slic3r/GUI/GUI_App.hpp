@@ -668,6 +668,10 @@ public:
     void            studio_ligar_anycubic_no_portal();
     void            studio_impressora_na_rede();
     // 1.12.05: o botão Mochila de Nerd (StudioOrdemDialog.cpp). `fim` volta na linha da tela.
+    // 1.12.21: marca a mesa limpa na Farm (POST /farm/mesa-limpa), como o botão da Fila
+    void            studio_mesa_limpa(const std::string& serie, std::function<void(bool, std::string)> fim);
+    // 1.12.21: a última recusa do envio direto por mesa com peça (o JSON do portal; vazio quando não foi isso)
+    std::string     studio_mesa_suja_json;
     void            studio_opcoes_da_ordem(std::function<void(bool, std::string)> fim);   // (ok, JSON ou o motivo)
     void            studio_clientes_da_ordem(const std::string& busca, std::function<void(std::string)> fim);
     void            studio_mandar_ordem(const std::string& caminho_3mf, const std::string& nome_arquivo,

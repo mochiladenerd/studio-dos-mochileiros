@@ -13,6 +13,10 @@
 #include <memory>
 
 #include <wx/checklst.h>
+#include <wx/checkbox.h>
+#include <wx/button.h>
+#include <ctime>
+#include <cstdlib>
 #include <wx/choice.h>
 #include <wx/gauge.h>
 #include <wx/spinctrl.h>
@@ -717,9 +721,15 @@ void StudioImprimirDialog::encher_portal(const std::string& corpo)
                 m_fora_portal += "\n" + texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")");
                 continue;
             }
-            m_imps_portal.push_back({texto_de(x, "chave"),
-                                     texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")") + " - " + sit, sit,
-                                     sit == "livre"});
+            // 1.12.21: a mesa com a peça segura a impressora, mesmo "livre" para a Bambu
+            const bool suja = texto_de(x, "mesa") == "suja";
+            if (suja && (sit == "livre" || sit == "mesa com peça")) sit = "mesa com peça";
+            Imp imp{texto_de(x, "chave"), texto_de(x, "nome") + (modelo.empty() ? "" : " (" + modelo + ")") + " - " + sit, sit,
+                    sit == "livre"};
+            imp.suja     = suja;
+            imp.ultima   = texto_de(x, "ultima");
+            imp.terminou = texto_de(x, "terminou_em");
+            m_imps_portal.push_back(imp);
         }
         // 1.12.16 (Hugo, 21/12/2026: "tem que listar aqui como na outra aba"): de A a Z, como no Dispositivo
         std::stable_sort(m_imps_portal.begin(), m_imps_portal.end(), [](const Imp& a, const Imp& b) { return a.nome < b.nome; });
@@ -964,6 +974,33 @@ void StudioImprimirDialog::confirmar()
     const int pecas = qtd * (m_todas ? (int) marcadas.size() : 1);
     const bool dividir = pecas > 1 && m_dividir->IsShown() && m_dividir->GetSelection() == 0;
     Plater* plater = m_plater;
+    // 1.12.21 (Hugo, 23/12/2026): Imprimir agora nesta impressora com a mesa ainda com a peça: pergunta e limpa aqui
+    if (m_portal && como == 0 && !dividir && i >= 0 && i < (int) m_imps_portal.size() && m_imps_portal[i].suja &&
+        m_mesa_limpa_de != m_imps_portal[i].chave) {
+        const Imp imp = m_imps_portal[i];
+        const int r = perguntar_mesa_limpa(this, imp.nome.substr(0, imp.nome.find(" - ")), imp.ultima, imp.terminou,
+                                           m_projeto + (m_todas ? "" : " - placa " + std::to_string(m_placa)), true);
+        if (r != 1) return;
+        m_enviando = true;
+        m_ok->SetLabel(tx("Limpando a mesa..."));
+        atualizar();
+        wxWeakRef<StudioImprimirDialog> eu(this);
+        const std::string chave = imp.chave;
+        wxGetApp().studio_mesa_limpa(chave, [eu, chave](bool ok, std::string msg) {
+            if (!eu) return;
+            eu->m_enviando = false;
+            eu->m_ok->SetLabel(tx("Imprimir como Mochileiro"));
+            if (!ok) {
+                eu->atualizar();
+                MessageDialog dlg(eu, tx(msg), tx("Mesa limpa"), wxOK | wxICON_ERROR);
+                dlg.ShowModal();
+                return;
+            }
+            eu->m_mesa_limpa_de = chave;
+            eu->confirmar();
+        });
+        return;
+    }
     // 1.12.15: Todas as placas
     if (m_todas) {
         if (m_portal && como == 2) {   // a Nova ordem já sabe levar várias placas
@@ -1101,6 +1138,114 @@ void StudioImprimirDialog::confirmar()
             eu->atualizar();
         }
     });
+}
+
+// ---- 1.12.21: "A mesa ainda está com a peça" --------------------------------------------------------------------
+// Modal no padrão: título, linha, conteúdo, linha, botões à esquerda com o principal primeiro.
+static std::string quando_terminou(const std::string& iso)
+{
+    // "2026-12-23T17:20:00Z" (UTC) -> "às 14:20" no horário daqui; sem data, nada
+    if (iso.size() < 16) return "";
+    std::tm t{};
+    t.tm_year = std::atoi(iso.substr(0, 4).c_str()) - 1900;
+    t.tm_mon  = std::atoi(iso.substr(5, 2).c_str()) - 1;
+    t.tm_mday = std::atoi(iso.substr(8, 2).c_str());
+    t.tm_hour = std::atoi(iso.substr(11, 2).c_str());
+    t.tm_min  = std::atoi(iso.substr(14, 2).c_str());
+#ifdef _WIN32
+    const time_t quando = _mkgmtime(&t);
+#else
+    const time_t quando = timegm(&t);
+#endif
+    if (quando <= 0) return "";
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &quando);
+#else
+    localtime_r(&quando, &local);
+#endif
+    char hora[8];
+    std::strftime(hora, sizeof hora, "%H:%M", &local);
+    const long min = (long) ((std::time(nullptr) - quando) / 60);
+    std::string ha = min < 1 ? "agora há pouco" : min < 60 ? "há " + std::to_string(min) + " min"
+                   : min < 48 * 60 ? "há " + std::to_string(min / 60) + " h" : "há " + std::to_string(min / 1440) + " dias";
+    return std::string("às ") + hora + " - " + ha;
+}
+
+int StudioImprimirDialog::perguntar_mesa_limpa(wxWindow* pai, const std::string& impressora, const std::string& ultima,
+                                               const std::string& terminou_em, const std::string& o_que, bool pode_limpar)
+{
+    wxDialog dlg(pai, wxID_ANY, tx("A mesa ainda está com a peça"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX);
+    dlg.SetBackgroundColour(*wxWHITE);
+    const int m = dlg.FromDIP(18);
+    auto* raiz = new wxBoxSizer(wxVERTICAL);
+    auto linha = [&]() { raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT, m); };
+    auto* titulo = new wxStaticText(&dlg, wxID_ANY, tx("A mesa ainda está com a peça"));
+    wxFont f = titulo->GetFont();
+    f.SetPointSize(f.GetPointSize() + 3);
+    titulo->SetFont(f.Bold());
+    raiz->Add(titulo, 0, wxALL, m);
+    linha();
+
+    auto* info = new wxBoxSizer(wxVERTICAL);
+    auto* nome = new wxStaticText(&dlg, wxID_ANY, tx(impressora));
+    nome->SetFont(nome->GetFont().Bold());
+    info->Add(nome, 0, wxBOTTOM, dlg.FromDIP(4));
+    if (!ultima.empty())
+        info->Add(new wxStaticText(&dlg, wxID_ANY, tx("Última impressão: " + ultima)), 0, wxBOTTOM, dlg.FromDIP(2));
+    const std::string quando = quando_terminou(terminou_em);
+    if (!quando.empty())
+        info->Add(new wxStaticText(&dlg, wxID_ANY, tx("Terminou " + quando)), 0, wxBOTTOM, dlg.FromDIP(6));
+    auto* selo = new wxStaticText(&dlg, wxID_ANY, tx("● Mesa com peça"));
+    selo->SetForegroundColour(wxColour(0xB2, 0x5B, 0x00));
+    selo->SetFont(selo->GetFont().Bold());
+    info->Add(selo, 0);
+    raiz->Add(info, 0, wxLEFT | wxRIGHT | wxTOP, m);
+
+    wxCheckBox* feito = nullptr;
+    if (pode_limpar) {
+        auto* texto = new wxStaticText(&dlg, wxID_ANY, tx("Tire a peça da " + impressora + " e limpe a mesa. Depois toque em "
+                                                        "Mesa limpa, mandar agora: o Studio marca a mesa limpa na Farm e manda " +
+                                                        o_que + " em seguida."));
+        texto->Wrap(dlg.FromDIP(460));
+        raiz->Add(texto, 0, wxLEFT | wxRIGHT | wxTOP, m);
+        feito = new wxCheckBox(&dlg, wxID_ANY, tx("Já tirei a peça e a mesa está limpa"));
+        raiz->Add(feito, 0, wxLEFT | wxRIGHT | wxTOP, m);
+    } else {
+        auto* texto = new wxStaticText(&dlg, wxID_ANY, tx("O seu perfil não pode marcar a mesa limpa. Peça a quem cuida da Farm "
+                                                        "para tirar a peça e tocar em Mesa limpa na Fila da Farm."));
+        texto->Wrap(dlg.FromDIP(460));
+        raiz->Add(texto, 0, wxLEFT | wxRIGHT | wxTOP, m);
+    }
+    raiz->AddSpacer(m);
+    linha();
+
+    int resposta = 0;
+    auto* botoes = new wxBoxSizer(wxHORIZONTAL);
+    if (pode_limpar) {
+        auto* ok = new wxButton(&dlg, wxID_ANY, tx("✓ Mesa limpa, mandar agora"));
+        ok->SetBackgroundColour(wxColour(0xF0, 0x7A, 0x10));
+        ok->SetForegroundColour(*wxWHITE);
+        ok->Enable(false);
+        feito->Bind(wxEVT_CHECKBOX, [ok, feito](wxCommandEvent&) { ok->Enable(feito->GetValue()); });
+        ok->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { resposta = 1; dlg.EndModal(wxID_OK); });
+        botoes->Add(ok, 0, wxRIGHT, dlg.FromDIP(8));
+    }
+    auto* fila = new wxButton(&dlg, wxID_ANY, tx("Abrir na Fila da Farm"));
+    fila->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
+        wxLaunchDefaultBrowser(tx(wxGetApp().studio_endereco_do_portal() + "/mochileiros/impressoras/fila-da-farm"));
+        resposta = 2;
+        dlg.EndModal(wxID_OK);
+    });
+    botoes->Add(fila, 0, wxRIGHT, dlg.FromDIP(8));
+    auto* cancelar = new wxButton(&dlg, wxID_CANCEL, tx("Cancelar"));
+    botoes->Add(cancelar, 0);
+    raiz->Add(botoes, 0, wxALL, m);
+
+    dlg.SetSizerAndFit(raiz);
+    dlg.CenterOnParent();
+    dlg.ShowModal();
+    return resposta;
 }
 
 // ---- 1.12.15: "Fatiando as placas que faltam" -------------------------------------------------------------------

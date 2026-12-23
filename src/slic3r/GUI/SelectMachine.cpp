@@ -1,4 +1,5 @@
 #include "SelectMachine.hpp"
+#include "StudioImprimirDialog.hpp"
 #include "StudioLoteDialog.hpp"
 #include "StudioHoras.hpp"
 #include "I18N.hpp"
@@ -3831,16 +3832,45 @@ void SelectMachineDialog::on_send_print()
             const int placa = (m_print_plate_idx >= 0 ? m_print_plate_idx : 0) + 1;
             wxString msg_farm = wxString::FromUTF8("Mandando para a Farm pelo portal dos Mochileiros...");
             m_status_bar->update_status(msg_farm, m_export_3mf_cancel, 40, true);
-            wxGetApp().studio_mandar_para_a_farm(obj_->get_dev_id(), dados._3mf_path.string(), placa,
-                m_current_project_name.utf8_string(), opcoes, [this](bool ok, std::string msg) {
-                    if (ok) {
-                        finish_mode();
-                    } else {
+            // 1.12.21 (Hugo, 23/12/2026: "deseja limpar a mesa agora e enviar?"): a recusa por mesa com peça abre a
+            // pergunta; "Mesa limpa, mandar agora" manda de novo com mesa_limpa=1 e o portal limpa antes de mandar.
+            auto mandar = std::make_shared<std::function<void(std::map<std::string, std::string>)>>();
+            const std::string serie_f = obj_->get_dev_id(), arq_f = dados._3mf_path.string();
+            const std::string nome_f = m_current_project_name.utf8_string();
+            const std::string imp_f = obj_->get_dev_name();
+            *mandar = [this, mandar, serie_f, arq_f, placa, nome_f, imp_f](std::map<std::string, std::string> ops) {
+                wxGetApp().studio_mandar_para_a_farm(serie_f, arq_f, placa, nome_f, ops,
+                    [this, mandar, ops, nome_f, placa, imp_f](bool ok, std::string msg) {
+                        if (ok) {
+                            finish_mode();
+                            *mandar = nullptr;
+                            return;
+                        }
+                        const std::string suja = wxGetApp().studio_mesa_suja_json;
+                        wxGetApp().studio_mesa_suja_json.clear();
+                        if (!suja.empty() && ops.find("mesa_limpa") == ops.end()) {
+                            json j = json::parse(suja, nullptr, false);
+                            const int r = StudioImprimirDialog::perguntar_mesa_limpa(this, imp_f,
+                                j.is_object() ? j.value("ultima", std::string()) : std::string(),
+                                j.is_object() ? j.value("terminou_em", std::string()) : std::string(),
+                                nome_f + " - placa " + std::to_string(placa), j.is_object() && j.value("pode_limpar", false));
+                            if (r == 1) {
+                                auto ops2 = ops;
+                                ops2["mesa_limpa"] = "1";
+                                (*mandar)(ops2);
+                                return;
+                            }
+                            prepare_mode(true);
+                            *mandar = nullptr;
+                            return;
+                        }
                         prepare_mode(true);
+                        *mandar = nullptr;
                         MessageDialog dlg(this, from_u8(msg), _L("Send Failed"), wxOK | wxICON_ERROR);
                         dlg.ShowModal();
-                    }
-                });
+                    });
+            };
+            (*mandar)(opcoes);
             return;
         }
 
