@@ -14,6 +14,7 @@
 
 #include <wx/checklst.h>
 #include <wx/checkbox.h>
+#include <wx/utils.h>
 #include <wx/button.h>
 #include <ctime>
 #include <cstdlib>
