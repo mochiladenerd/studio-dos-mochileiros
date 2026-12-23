@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioFarmDialog.hpp"
 #include "StudioLoteDialog.hpp"
 
@@ -174,7 +175,7 @@ StudioFarmDialog::StudioFarmDialog(Plater* plater)
     Layout();
     Fit();
     CentreOnParent();
-    wxGetApp().UpdateDlgDarkUI(this);
+    wxGetApp().UpdateDlgDarkUI(this); studio_tema_vivo(this);
 
     wxWeakRef<StudioFarmDialog> eu(this);
     wxGetApp().studio_impressoras_da_farm([eu](bool ok, std::vector<Impressora> lista) {

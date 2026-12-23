@@ -2823,6 +2823,25 @@ void SelectMachineDialog::on_ok_btn(wxCommandEvent &event)
             obj_ = farm;
     if (!obj_) return;
 
+    // Studio dos Mochileiros (1.12.23, Hugo 23/12/2026: arquivo de A1 foi para uma A1 mini): impressora de outro modelo
+    // não recebe. O Orca só avisava e deixava mandar; aqui trava. P1P e P1S seguem aceitando o mesmo arquivo.
+    if (!(!obj_->studio_codigo.empty() && studio_destino() == "exportar")) {
+        PresetBundle* pb = wxGetApp().preset_bundle;
+        const std::string de   = pb ? pb->printers.get_edited_preset().get_printer_type(pb) : std::string();
+        const std::string para = obj_->printer_type;
+        const bool p1 = (de == "C11" || de == "C12") && (para == "C11" || para == "C12");
+        if (!de.empty() && !para.empty() && de != para && !p1 && !DevPrinterConfigUtil::is_optional_printer_model_id(de) &&
+            !DevPrinterConfigUtil::is_optional_printer_model_id(para)) {
+            auto nome = [](const std::string& c) { std::string n; try { n = DevPrinterConfigUtil::get_printer_display_name(c); } catch (...) {} return n.empty() ? c : n; };
+            MessageDialog dlg(this,
+                              wxString::FromUTF8("O arquivo foi fatiado para " + nome(de) + " e a " + obj_->get_dev_name() + " é uma " +
+                                                 nome(para) + ".\n\nFatie para " + nome(para) + " ou escolha uma impressora " + nome(de) + "."),
+                              wxString::FromUTF8("Impressora de outro modelo"), wxOK | wxICON_WARNING);
+            dlg.ShowModal();
+            return;
+        }
+    }
+
     // Studio dos Mochileiros: impressora da Farm. As conferências daqui (AMS, bico, avisos de timelapse) leem a conexão
     // direta com a impressora, que o Studio não tem; o portal confere se ela está livre e escolhe a bandeja pela cor.
     if (!obj_->studio_codigo.empty()) {

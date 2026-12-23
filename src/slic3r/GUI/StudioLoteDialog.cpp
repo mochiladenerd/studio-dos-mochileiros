@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioLoteDialog.hpp"
 
 #include <vector>
@@ -75,7 +76,7 @@ public:
         Layout();
         Fit();
         CentreOnParent();
-        wxGetApp().UpdateDlgDarkUI(this);
+        wxGetApp().UpdateDlgDarkUI(this); studio_tema_vivo(this);
         m_busca->SetFocus();
 
         wxWeakRef<LoteDialog> eu(this);

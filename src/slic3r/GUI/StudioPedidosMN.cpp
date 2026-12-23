@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioPedidosMN.hpp"
 
 #include <algorithm>
@@ -291,7 +292,7 @@ void StudioMN::oferecer_erro(const std::string& contexto, const std::string& men
             eu->Fit();
         });
     });
-    wxGetApp().UpdateDlgDarkUI(&dlg);
+    wxGetApp().UpdateDlgDarkUI(&dlg); studio_tema_vivo(&dlg);
     dlg.ShowModal();
     s_erro_aberto = false;
 }
@@ -443,6 +444,7 @@ StudioPedidosMN::StudioPedidosMN(wxWindow* pai) : wxPanel(pai, wxID_ANY)
 StudioPedidosMN::~StudioPedidosMN()
 {
     if (s_aberta == this) s_aberta = nullptr;
+    studio_tema_vivo(this);   // 1.12.23: tema escuro
 }
 
 void StudioPedidosMN::avisar_que_mudou(int pedido)

@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioMochilaPanel.hpp"
 #include "StudioPedidosMN.hpp"
 #include "WebUserLoginDialog.hpp"
@@ -1055,6 +1056,7 @@ public:
             m_livres->Hide();
             ler_rolos(true);
         }
+        studio_tema_vivo(this);
         CentreOnParent();
     }
 
@@ -1706,6 +1708,7 @@ StudioMochilaPanel::StudioMochilaPanel(wxWindow* parent)
     });
     ligar_o_aviso_do_envio();
     atualizar();
+    studio_tema_vivo(this);   // 1.12.23: tema escuro
 }
 
 void StudioMochilaPanel::atualizar_aba_aberta()
@@ -2084,6 +2087,7 @@ void ver_impressoras(wxWindow* pai, const Conexao& c)
     raiz->Add(rodape, 0, wxLEFT | wxBOTTOM, dlg.FromDIP(14));
     dlg.SetSizerAndFit(raiz);
     dlg.CentreOnParent();
+    studio_tema_vivo(&dlg);
     dlg.ShowModal();
     // A lista do Dispositivo relê quem está escondida na próxima vez que abrir
     StudioMochilaPanel::avisar();
@@ -2203,7 +2207,9 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Janela da mesa com peça mais larga e legível, botão laranja só depois de marcar a caixinha (1.12.22)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Tema escuro nas telas da Mochila de Nerd: cartões, listas e janelas acompanham o tema (1.12.23)\n"
+                                                     "• Impressora de outro modelo não recebe: o arquivo fatiado para A1 não vai para A1 mini (1.12.23)\n"
+                                                     "• Janela da mesa com peça mais larga e legível, botão laranja só depois de marcar a caixinha (1.12.22)\n"
                                                      "• Mesa com peça: o Imprimir agora pergunta e marca a mesa limpa na Farm antes de mandar, sem abrir o portal (1.12.21)\n"
                                                      "• Pedidos na Mochila de Nerd: placas agrupadas por projeto, cores em bolinhas e nada passa da tela (1.12.20)\n• Pôr no pedido mostra uma barra de progresso placa a placa, e o Studio fica livre enquanto envia (1.12.20)\n• ⟳ Atualizar nas abas da Mochila de Nerd 3D (também F5), e elas se atualizam sozinhas a cada minuto (1.12.20)\n• Imprimir na Mochila de Nerd: cada placa leva só as cores que ela usa de verdade (1.12.19)\n• Pedidos na Mochila de Nerd: o orçamento chega com Aprovar, Não aprovar e Tenho dúvida (1.12.19)\n• A janela Imprimir como Mochileiro rola quando não cabe na tela: os botões ficam sempre à vista (1.12.19)\n• Na fila deste computador, a impressora que terminou fica Mesa com peça até alguém confirmar ✓ Mesa limpa (1.12.18)\n• A fila deste computador espera a impressora passar as informações antes de mandar, e repete o envio se a Bambu pedir (1.12.18)\n• Quando um envio dá erro, a janela oferece Mandar o erro para o portal, com o registro do Studio (1.12.17)\n• Se a nuvem da Bambu recusar o envio (código -26), o Studio tenta sozinho pela rede local (1.12.17)\n"
                                                      "• Imprimir na Mochila de Nerd: a placa fatiada vai para um pedido em montagem, que você envia para orçamento na aba Pedidos na Mochila de Nerd (1.12.16)\n"
@@ -2599,6 +2605,7 @@ void StudioMochilaPanel::ligar_anycubic()
             });
         }).detach();
     });
+    studio_tema_vivo(&dlg);
     dlg.ShowModal();
     StudioMochilaPanel::avisar();
 }
@@ -2808,6 +2815,7 @@ void StudioMochilaPanel::ligar_impressora()
     escolher_marca();
     dlg.SetSizerAndFit(raiz);
     dlg.CentreOnParent();
+    studio_tema_vivo(&dlg);
     dlg.ShowModal();
     StudioMochilaPanel::avisar();
 }

@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioImprimirDialog.hpp"
 
 #include <wx/display.h>
@@ -212,7 +213,7 @@ public:
         raiz->Add(bts, 0, wxALL, FromDIP(14));
         Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& e) { if (e.CanVeto()) { Hide(); e.Veto(); } else e.Skip(); });
         SetSizerAndFit(raiz);
-        wxGetApp().UpdateDlgDarkUI(this);
+        wxGetApp().UpdateDlgDarkUI(this); studio_tema_vivo(this);
         CentreOnParent();
         m_total_placas = (int) nomes.size();
         contar();
@@ -579,7 +580,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     trocar_onde(s_ultimo_onde >= 0 ? s_ultimo_onde : (m_portal ? 0 : 1));
     ajustar_altura();
     CentreOnParent();
-    wxGetApp().UpdateDlgDarkUI(this);
+    wxGetApp().UpdateDlgDarkUI(this); studio_tema_vivo(this);
 }
 
 // Cabe na tela: o meio mostra tudo quando dá; quando passa de 90% da altura, a janela para ali e o meio rola.
@@ -1307,6 +1308,7 @@ int StudioImprimirDialog::perguntar_mesa_limpa(wxWindow* pai, const std::string&
     raiz->SetMinSize(wxSize(dlg.FromDIP(640), -1));
     dlg.SetSizerAndFit(raiz);
     dlg.CenterOnParent();
+    studio_tema_vivo(&dlg);
     dlg.ShowModal();
     return resposta;
 }
@@ -1351,6 +1353,7 @@ void StudioImprimirDialog::fatiando(Plater* plater)
         d->Wrap(f.dlg->FromDIP(320));
         raiz->Add(d, 0, wxALL, f.dlg->FromDIP(16));
         f.dlg->SetSizerAndFit(raiz);
+        studio_tema_vivo(f.dlg);
         f.dlg->CentreOnParent();
         f.dlg->Show();
     }

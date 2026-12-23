@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioOrdemDialog.hpp"
 
 #include <algorithm>
@@ -223,7 +224,7 @@ StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial, bool tod
     Layout();
     Fit();
     CentreOnParent();
-    wxGetApp().UpdateDlgDarkUI(this);
+    wxGetApp().UpdateDlgDarkUI(this); studio_tema_vivo(this);
 
     wxWeakRef<StudioOrdemDialog> eu(this);
     wxGetApp().studio_opcoes_da_ordem([eu](bool ok, std::string corpo) {

@@ -1,3 +1,4 @@
+#include "StudioTema.hpp"
 #include "StudioAjustesPanel.hpp"
 
 #include <algorithm>
@@ -203,7 +204,7 @@ void StudioAjustesPanel::redesenhar()
         m_sizer->Add(grade, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, b);
     }
 
-    wxGetApp().UpdateDarkUIWin(this);
+    wxGetApp().UpdateDarkUIWin(this); studio_tema_vivo(this);
     Layout();
     Thaw();
     if (wxWindow* p = GetParent()) {
