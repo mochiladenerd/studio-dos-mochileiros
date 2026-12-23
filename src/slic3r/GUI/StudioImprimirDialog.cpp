@@ -25,6 +25,7 @@
 #include <wx/sizer.h>
 #include <wx/statbmp.h>
 #include <wx/statline.h>
+#include <wx/panel.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/weakref.h>
@@ -1176,11 +1177,14 @@ static std::string quando_terminou(const std::string& iso)
 int StudioImprimirDialog::perguntar_mesa_limpa(wxWindow* pai, const std::string& impressora, const std::string& ultima,
                                                const std::string& terminou_em, const std::string& o_que, bool pode_limpar)
 {
+    // 1.12.22: janela larga (640) para nada quebrar de linha, quadro da impressora com o selo ao lado e botões do Orca
+    // (o wxButton nativo do Windows não pinta o fundo: o "laranja apagado" ficava ilegível).
     wxDialog dlg(pai, wxID_ANY, tx("A mesa ainda está com a peça"), wxDefaultPosition, wxDefaultSize, wxCAPTION | wxCLOSE_BOX);
     dlg.SetBackgroundColour(*wxWHITE);
-    const int m = dlg.FromDIP(18);
+    const int m = dlg.FromDIP(22);
+    const int larg = dlg.FromDIP(640) - 2 * m;
     auto* raiz = new wxBoxSizer(wxVERTICAL);
-    auto linha = [&]() { raiz->Add(new wxStaticLine(&dlg), 0, wxEXPAND | wxLEFT | wxRIGHT, m); };
+    auto linha = [&]() { raiz->Add(new wxStaticLine(&dlg, wxID_ANY, wxDefaultPosition, wxSize(larg, 1)), 0, wxEXPAND | wxLEFT | wxRIGHT, m); };
     auto* titulo = new wxStaticText(&dlg, wxID_ANY, tx("A mesa ainda está com a peça"));
     wxFont f = titulo->GetFont();
     f.SetPointSize(f.GetPointSize() + 3);
@@ -1188,61 +1192,119 @@ int StudioImprimirDialog::perguntar_mesa_limpa(wxWindow* pai, const std::string&
     raiz->Add(titulo, 0, wxALL, m);
     linha();
 
-    auto* info = new wxBoxSizer(wxVERTICAL);
-    auto* nome = new wxStaticText(&dlg, wxID_ANY, tx(impressora));
-    nome->SetFont(nome->GetFont().Bold());
-    info->Add(nome, 0, wxBOTTOM, dlg.FromDIP(4));
-    if (!ultima.empty())
-        info->Add(new wxStaticText(&dlg, wxID_ANY, tx("Última impressão: " + ultima)), 0, wxBOTTOM, dlg.FromDIP(2));
-    const std::string quando = quando_terminou(terminou_em);
-    if (!quando.empty())
-        info->Add(new wxStaticText(&dlg, wxID_ANY, tx("Terminou " + quando)), 0, wxBOTTOM, dlg.FromDIP(6));
-    auto* selo = new wxStaticText(&dlg, wxID_ANY, tx("● Mesa com peça"));
-    selo->SetForegroundColour(wxColour(0xB2, 0x5B, 0x00));
+    const wxColour cinza(0x6B, 0x72, 0x80), escuro(0x22, 0x22, 0x22);
+    auto* quadro = new wxPanel(&dlg);
+    quadro->SetBackgroundColour(wxColour(0xFF, 0xF7, 0xEC));
+    auto* q = new wxBoxSizer(wxVERTICAL);
+    auto* topo = new wxBoxSizer(wxHORIZONTAL);
+    auto* nome = new wxStaticText(quadro, wxID_ANY, tx(impressora));
+    wxFont fn = nome->GetFont();
+    fn.SetPointSize(fn.GetPointSize() + 1);
+    nome->SetFont(fn.Bold());
+    nome->SetForegroundColour(escuro);
+    topo->Add(nome, 0, wxALIGN_CENTER_VERTICAL);
+    topo->AddStretchSpacer();
+    auto* selo = new wxStaticText(quadro, wxID_ANY, tx("● Mesa com peça"));
+    selo->SetForegroundColour(wxColour(0x9A, 0x4A, 0x00));
     selo->SetFont(selo->GetFont().Bold());
-    info->Add(selo, 0);
-    raiz->Add(info, 0, wxLEFT | wxRIGHT | wxTOP, m);
+    topo->Add(selo, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, dlg.FromDIP(12));
+    q->Add(topo, 0, wxEXPAND | wxBOTTOM, dlg.FromDIP(8));
+    auto* grade = new wxFlexGridSizer(2, wxSize(dlg.FromDIP(12), dlg.FromDIP(4)));
+    auto par = [&](const std::string& rot, const std::string& val) {
+        auto* r = new wxStaticText(quadro, wxID_ANY, tx(rot));
+        r->SetForegroundColour(cinza);
+        auto* v = new wxStaticText(quadro, wxID_ANY, tx(val));
+        v->SetForegroundColour(escuro);
+        grade->Add(r, 0);
+        grade->Add(v, 0);
+    };
+    if (!ultima.empty()) par("Última impressão", ultima);
+    const std::string quando = quando_terminou(terminou_em);
+    if (!quando.empty()) par("Terminou", quando);
+    q->Add(grade, 0);
+    auto* qb = new wxBoxSizer(wxVERTICAL);
+    qb->Add(q, 1, wxEXPAND | wxALL, dlg.FromDIP(14));
+    quadro->SetSizer(qb);
+    raiz->Add(quadro, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, m);
+
+    if (!o_que.empty()) {
+        auto* rot = new wxStaticText(&dlg, wxID_ANY, tx("Vai mandar em seguida"));
+        rot->SetForegroundColour(cinza);
+        raiz->Add(rot, 0, wxLEFT | wxRIGHT | wxTOP, m);
+        auto* arq = new wxStaticText(&dlg, wxID_ANY, tx(o_que));
+        arq->SetFont(arq->GetFont().Bold());
+        arq->SetForegroundColour(escuro);
+        raiz->Add(arq, 0, wxLEFT | wxRIGHT | wxTOP, dlg.FromDIP(2));
+        raiz->GetItem(raiz->GetItemCount() - 1)->SetBorder(m);
+        raiz->GetItem(raiz->GetItemCount() - 1)->SetFlag(wxLEFT | wxRIGHT);
+    }
 
     wxCheckBox* feito = nullptr;
+    wxStaticText* dica = nullptr;
     if (pode_limpar) {
-        auto* texto = new wxStaticText(&dlg, wxID_ANY, tx("Tire a peça da " + impressora + " e limpe a mesa. Depois toque em "
-                                                        "Mesa limpa, mandar agora: o Studio marca a mesa limpa na Farm e manda " +
-                                                        o_que + " em seguida."));
-        texto->Wrap(dlg.FromDIP(460));
+        auto* texto = new wxStaticText(&dlg, wxID_ANY, tx("Tire a peça e limpe a mesa. O Studio marca a mesa limpa na Farm e manda o arquivo."));
+        texto->SetForegroundColour(escuro);
         raiz->Add(texto, 0, wxLEFT | wxRIGHT | wxTOP, m);
-        feito = new wxCheckBox(&dlg, wxID_ANY, tx("Já tirei a peça e a mesa está limpa"));
-        raiz->Add(feito, 0, wxLEFT | wxRIGHT | wxTOP, m);
+        auto* caixa = new wxPanel(&dlg);
+        caixa->SetBackgroundColour(wxColour(0xF6, 0xF7, 0xF9));
+        feito = new wxCheckBox(caixa, wxID_ANY, tx("Já tirei a peça e a mesa está limpa"));
+        wxFont fc = feito->GetFont();
+        fc.SetPointSize(fc.GetPointSize() + 1);
+        feito->SetFont(fc.Bold());
+        auto* cb = new wxBoxSizer(wxVERTICAL);
+        cb->Add(feito, 0, wxALL, dlg.FromDIP(10));
+        caixa->SetSizer(cb);
+        raiz->Add(caixa, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, m);
+        dica = new wxStaticText(&dlg, wxID_ANY, tx("Marque a caixinha acima para liberar o envio."));
+        dica->SetForegroundColour(wxColour(0x8A, 0x5A, 0x00));
+        raiz->Add(dica, 0, wxLEFT | wxRIGHT | wxTOP, dlg.FromDIP(6));
+        raiz->GetItem(raiz->GetItemCount() - 1)->SetBorder(m);
     } else {
         auto* texto = new wxStaticText(&dlg, wxID_ANY, tx("O seu perfil não pode marcar a mesa limpa. Peça a quem cuida da Farm "
                                                         "para tirar a peça e tocar em Mesa limpa na Fila da Farm."));
-        texto->Wrap(dlg.FromDIP(460));
+        texto->Wrap(larg);
         raiz->Add(texto, 0, wxLEFT | wxRIGHT | wxTOP, m);
     }
     raiz->AddSpacer(m);
     linha();
 
     int resposta = 0;
+    const wxSize alto(-1, dlg.FromDIP(42));
     auto* botoes = new wxBoxSizer(wxHORIZONTAL);
     if (pode_limpar) {
-        auto* ok = new wxButton(&dlg, wxID_ANY, tx("✓ Mesa limpa, mandar agora"));
-        ok->SetBackgroundColour(wxColour(0xF0, 0x7A, 0x10));
-        ok->SetForegroundColour(*wxWHITE);
+        auto* ok = new Button(&dlg, tx("✓ Mesa limpa, mandar agora"));
+        ok->SetStyle(ButtonStyle::Disabled, ButtonType::Choice);
+        ok->SetMinSize(alto);
         ok->Enable(false);
-        feito->Bind(wxEVT_CHECKBOX, [ok, feito](wxCommandEvent&) { ok->Enable(feito->GetValue()); });
+        feito->Bind(wxEVT_CHECKBOX, [ok, feito, dica, &dlg](wxCommandEvent&) {
+            const bool v = feito->GetValue();
+            ok->SetStyle(v ? ButtonStyle::Confirm : ButtonStyle::Disabled, ButtonType::Choice);
+            ok->SetMinSize(wxSize(-1, dlg.FromDIP(42)));
+            ok->Enable(v);
+            if (dica) dica->Show(!v);
+            dlg.Layout();
+            dlg.Fit();
+        });
         ok->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { resposta = 1; dlg.EndModal(wxID_OK); });
-        botoes->Add(ok, 0, wxRIGHT, dlg.FromDIP(8));
+        botoes->Add(ok, 0, wxRIGHT, dlg.FromDIP(10));
     }
-    auto* fila = new wxButton(&dlg, wxID_ANY, tx("Abrir na Fila da Farm"));
+    auto* fila = new Button(&dlg, tx("Abrir na Fila da Farm"));
+    fila->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+    fila->SetMinSize(alto);
     fila->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
         wxLaunchDefaultBrowser(tx(wxGetApp().studio_endereco_do_portal() + "/mochileiros/impressoras/fila-da-farm"));
         resposta = 2;
         dlg.EndModal(wxID_OK);
     });
-    botoes->Add(fila, 0, wxRIGHT, dlg.FromDIP(8));
-    auto* cancelar = new wxButton(&dlg, wxID_CANCEL, tx("Cancelar"));
+    botoes->Add(fila, 0, wxRIGHT, dlg.FromDIP(10));
+    auto* cancelar = new Button(&dlg, tx("Cancelar"));
+    cancelar->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
+    cancelar->SetMinSize(alto);
+    cancelar->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) { resposta = 0; dlg.EndModal(wxID_CANCEL); });
     botoes->Add(cancelar, 0);
     raiz->Add(botoes, 0, wxALL, m);
 
+    raiz->SetMinSize(wxSize(dlg.FromDIP(640), -1));
     dlg.SetSizerAndFit(raiz);
     dlg.CenterOnParent();
     dlg.ShowModal();
