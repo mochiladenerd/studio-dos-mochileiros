@@ -6,6 +6,7 @@
 //   fundo claro -> cartão escuro do Orca; letra escura -> letra clara; cinza médio -> cinza de apoio.
 // Cor viva (laranja, verde, vermelho) e os botões do Orca (que têm o tema próprio) ficam como estão.
 #include <wx/window.h>
+#include <wx/button.h>
 #include <wx/time.h>
 #include <memory>
 #include <algorithm>
@@ -51,6 +52,15 @@ inline void studio_tema(wxWindow* w)
 {
     if (!w || !GUI_App::dark_mode()) return;
     if (dynamic_cast<Button*>(w)) return;   // o botão do Orca já segue o tema
+    // 1.12.24 (Hugo, 24/12/2026): o botão do sistema ficava branco com a letra clara; sem cor viva, vira cinza escuro
+    if (auto* b = dynamic_cast<wxButton*>(w)) {
+        if (!studio_viva(b->GetBackgroundColour())) {
+            const wxColour fundo(0x4C, 0x4C, 0x55), letra(0xEF, 0xEF, 0xF0);
+            if (b->GetBackgroundColour() != fundo) { b->SetBackgroundColour(fundo); b->Refresh(); }
+            if (b->GetForegroundColour() != letra) { b->SetForegroundColour(letra); b->Refresh(); }
+        }
+        return;
+    }
     if (w->UseBgCol()) {
         const wxColour c = w->GetBackgroundColour(), n = studio_fundo(c);
         if (n != c) { w->SetBackgroundColour(n); w->Refresh(); }

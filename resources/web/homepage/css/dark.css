@@ -152,3 +152,5 @@ body
 	--account-menu-shadow  : 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 } /* @media (invalid-condition) */
+/* Studio dos Mochileiros 1.12.24: os cartões da tela inicial com a letra clara no escuro */
+.StudioCartao, .StudioCartaoTitulo, .StudioCartaoTexto{color:#EFEFF0}

@@ -2376,7 +2376,9 @@ wxBoxSizer* MainFrame::create_side_tools()
         // setinha ao lado traz os atalhos. Só em Preparar e Pré-visualizar, ativo pela mesma regra do Imprimir placa.
         m_studio_mochila_panel = mochila_panel;
         m_studio_mochila_btn = new SideButton(mochila_panel, wxString::FromUTF8("Imprimir como Mochileiro"), "");
-        StateColor laranja(std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed),
+        // 1.12.24 (Hugo, 24/12/2026): apagado fica cinza como o Imprimir placa, e não laranja
+        StateColor laranja(std::pair<wxColour, int>(wxColour(0x6B, 0x6B, 0x6B), StateColor::Disabled),
+                           std::pair<wxColour, int>(wxColour(217, 104, 15), StateColor::Pressed),
                            std::pair<wxColour, int>(wxColour(250, 145, 50), StateColor::Hovered),
                            std::pair<wxColour, int>(wxColour(240, 122, 16), StateColor::Normal));
         m_studio_mochila_btn->SetBackgroundColor(laranja);

@@ -2207,7 +2207,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Tema escuro nas telas da Mochila de Nerd: cartões, listas e janelas acompanham o tema (1.12.23)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Tema escuro: botões, a linha escolhida da fila e o cartão da tela inicial legíveis; Imprimir como Mochileiro apagado fica cinza (1.12.24)\n"
+                                                     "• Tema escuro nas telas da Mochila de Nerd: cartões, listas e janelas acompanham o tema (1.12.23)\n"
                                                      "• Impressora de outro modelo não recebe: o arquivo fatiado para A1 não vai para A1 mini (1.12.23)\n"
                                                      "• Janela da mesa com peça mais larga e legível, botão laranja só depois de marcar a caixinha (1.12.22)\n"
                                                      "• Mesa com peça: o Imprimir agora pergunta e marca a mesa limpa na Farm antes de mandar, sem abrir o portal (1.12.21)\n"
@@ -3239,7 +3240,7 @@ void StudioMochilaPanel::atualizar_linhas()
             ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou" || it.situacao == "enviada");
             ln.mandar->SetLabel(tx(it.situacao.empty() ? "Mandar" : "Mandar de novo"));
         }
-        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? wxColour(255, 240, 225) : ln.copia ? wxColour(250, 250, 250) : wxNullColour);
+        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? studio_fundo(wxColour(255, 240, 225)) : ln.copia ? studio_fundo(wxColour(250, 250, 250)) : wxNullColour);
         ln.painel->Layout();
         ln.painel->Refresh();
     }
