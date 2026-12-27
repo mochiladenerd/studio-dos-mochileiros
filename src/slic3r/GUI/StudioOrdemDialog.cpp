@@ -214,7 +214,8 @@ StudioOrdemDialog::StudioOrdemDialog(Plater* plater, Modo modo_inicial, bool tod
 
     for (size_t k = 0; k < m_placas_idx.size(); ++k) {
         if (todas || m_placas_idx[k] == m_placa - 1) {
-            m_placas->Check((unsigned) k, true);
+            m_placa_chk[k]->SetValue(true);
+            m_placa_qtd[k]->Enable(true);
         }
     }
     (modo_inicial == Agora ? m_r_agora : modo_inicial == Juntar ? m_r_juntar : m_r_nova)->SetValue(true);
@@ -431,13 +432,31 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     // 3 Onde imprimir
     c2->Add(passo(p, "3", "ESTE ARQUIVO E ONDE IMPRIME"), 0, wxBOTTOM, FromDIP(6));
     c2->Add(rotulo(p, "Placas deste projeto (cada placa marcada vira uma mesa)"), 0);
-    m_placas = new wxCheckListBox(p, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(90)));
+    m_placas = new wxScrolledWindow(p, wxID_ANY, wxDefaultPosition,
+                                    wxSize(-1, FromDIP(m_placas_idx.size() > 5 ? 170 : 34 * std::max<size_t>(1, m_placas_idx.size()))),
+                                    wxVSCROLL);
+    m_placas->SetScrollRate(0, FromDIP(10));
+    auto* lp = new wxFlexGridSizer(2, FromDIP(4), FromDIP(12));
+    lp->AddGrowableCol(0, 1);
     for (int idx : m_placas_idx) {
         PartPlate* pl = m_plater->get_partplate_list().get_plate(idx);
         const bool pronta = pl && pl->is_slice_result_ready_for_print();
-        m_placas->Append(tx("Placa " + std::to_string(idx + 1) + (pronta ? std::string() : std::string(" - ainda não fatiada"))));
+        auto* chk = new wxCheckBox(m_placas, wxID_ANY,
+                                   tx("Placa " + std::to_string(idx + 1) + (pronta ? std::string() : std::string(" - ainda não fatiada"))));
+        auto* qtd = new wxSpinCtrl(m_placas, wxID_ANY, "1", wxDefaultPosition, wxSize(FromDIP(80), -1), wxSP_ARROW_KEYS, 1, 200, 1);
+        qtd->SetToolTip(tx("Quantas mesas desta placa (1 a 200)"));
+        qtd->Enable(false);
+        chk->Bind(wxEVT_CHECKBOX, [this, qtd](wxCommandEvent& e) { qtd->Enable(e.IsChecked()); atualizar(); });
+        lp->Add(chk, 0, wxALIGN_CENTER_VERTICAL);
+        auto* lq = new wxBoxSizer(wxHORIZONTAL);
+        lq->Add(new wxStaticText(m_placas, wxID_ANY, tx("Quantidade")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
+        lq->Add(qtd, 0, wxALIGN_CENTER_VERTICAL);
+        lp->Add(lq, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(14));
+        m_placa_chk.push_back(chk);
+        m_placa_qtd.push_back(qtd);
     }
-    m_placas->Bind(wxEVT_CHECKLISTBOX, [this](wxCommandEvent&) { atualizar(); });
+    m_placas->SetSizer(lp);
+    m_placas->FitInside();
     c2->Add(m_placas, 0, wxEXPAND | wxTOP | wxBOTTOM, esp);
     m_fatiar_tudo = new Button(p, tx("Fatiar todas as placas"));
     m_fatiar_tudo->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
@@ -597,8 +616,8 @@ std::vector<int> StudioOrdemDialog::placas_marcadas() const
 {
     std::vector<int> v;
     if (!m_placas) return v;
-    for (unsigned k = 0; k < m_placas->GetCount() && k < m_placas_idx.size(); ++k) {
-        if (m_placas->IsChecked(k)) v.push_back(m_placas_idx[k]);
+    for (size_t k = 0; k < m_placa_chk.size() && k < m_placas_idx.size(); ++k) {
+        if (m_placa_chk[k]->GetValue()) v.push_back(m_placas_idx[k]);
     }
     return v;
 }
@@ -755,6 +774,14 @@ void StudioOrdemDialog::enviar()
         if (origem == 2 && m_pedido->GetSelection() >= 0 && m_pedido->GetSelection() < (int) m_pedidos.size())
             campos.emplace_back("pedido_id", m_pedidos[m_pedido->GetSelection()].id);
         campos.emplace_back("copias", std::to_string(m_copias->GetValue()));
+        // Quantidade por placa ({"9": 3, "12": 6}, número da placa a partir de 1): só vai a que passa de 1.
+        {
+            nlohmann::json q = nlohmann::json::object();
+            for (size_t k = 0; k < m_placa_chk.size() && k < m_placas_idx.size(); ++k)
+                if (m_placa_chk[k]->GetValue() && m_placa_qtd[k]->GetValue() > 1)
+                    q[std::to_string(m_placas_idx[k] + 1)] = m_placa_qtd[k]->GetValue();
+            if (!q.empty()) campos.emplace_back("quantidades", q.dump());
+        }
         campos.emplace_back("posicao", m_posicao->GetSelection() == 1 ? "topo" : "fim");
         if (m_mesa->GetSelection() > 0)
             campos.emplace_back("mesa_pedida", into_u8(m_mesa->GetStringSelection()));

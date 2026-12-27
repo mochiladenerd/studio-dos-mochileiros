@@ -19,6 +19,7 @@ class wxSizer;
 class wxTextCtrl;
 class wxChoice;
 class wxSpinCtrl;
+#include <wx/scrolwin.h>
 class wxCheckBox;
 class wxCheckListBox;
 class wxRadioButton;
@@ -102,7 +103,10 @@ private:
     wxChoice*      m_onde{nullptr};
     wxChoice*      m_grupo{nullptr};
     wxCheckListBox* m_lista{nullptr};
-    wxCheckListBox* m_placas{nullptr};
+    // Studio 1.12.25 (Hugo, 27/12/2026): cada placa marcada com a sua quantidade de mesas (o prédio de 36 placas).
+    wxScrolledWindow*        m_placas{nullptr};
+    std::vector<wxCheckBox*> m_placa_chk;
+    std::vector<wxSpinCtrl*> m_placa_qtd;
     Button*        m_fatiar_tudo{nullptr};
     wxChoice*      m_como{nullptr};
     wxStaticText*  m_dica_como{nullptr};
