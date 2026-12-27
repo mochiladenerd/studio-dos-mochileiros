@@ -2208,6 +2208,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
         auto* l = new wxStaticText(c, wxID_ANY, tx("• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
+                                                     "• Imprimir sem endereço de envio (impressora que veio no arquivo): avisa e oferece a sua impressora do mesmo modelo ou o Imprimir como Mochileiro (1.12.25)\n"
                                                      "• Tema escuro: botões, a linha escolhida da fila e o cartão da tela inicial legíveis; Imprimir como Mochileiro apagado fica cinza (1.12.24)\n"
                                                      "• Tema escuro nas telas da Mochila de Nerd: cartões, listas e janelas acompanham o tema (1.12.23)\n"
                                                      "• Impressora de outro modelo não recebe: o arquivo fatiado para A1 não vai para A1 mini (1.12.23)\n"
