@@ -21044,31 +21044,16 @@ void Plater::send_gcode_legacy(int plate_idx, Export3mfProgressFn proFn)
 
     PrintHostJob upload_job(physical_printer_config);
     if (upload_job.empty()) {
-        // Studio 1.12.25 (Hugo, 27/12/2026): o 3MF de fora traz a impressora do arquivo (sem endereço de envio) por cima
-        // da impressora dele (a Xena, com Moonraker), e o Imprimir voltava calado. Avisa e oferece a impressora salva do
-        // mesmo modelo que tem endereço, ou o Imprimir como Mochileiro.
-        PresetCollection& impressoras = wxGetApp().preset_bundle->printers;
-        const Preset&     atual       = impressoras.get_edited_preset();
-        const std::string modelo      = atual.config.opt_string("printer_model");
-        std::string       outra;
-        for (const Preset& pr : impressoras) {
-            if (!pr.is_visible || pr.name == atual.name) continue;
-            if (!modelo.empty() && pr.config.opt_string("printer_model") != modelo) continue;
-            if (pr.config.has("print_host") && !pr.config.opt_string("print_host").empty()) { outra = pr.name; break; }
-        }
-        wxString texto = from_u8("A impressora \"" + atual.name + "\" (que veio com o arquivo) não tem endereço para enviar.\n\n");
-        texto += outra.empty() ? from_u8("Escolha a sua impressora na lista do alto, ou use Imprimir como Mochileiro.")
-                               : from_u8("Você tem a \"" + outra + "\", do mesmo modelo, com endereço. Trocando, as placas continuam e o "
-                                         "Studio pede para fatiar de novo antes de mandar.");
-        MessageDialog dlg(this, texto, from_u8("Esta impressora não tem endereço de envio"), wxCANCEL);
-        if (!outra.empty()) dlg.AddButton(wxID_YES, from_u8("Usar a " + outra), true);
-        dlg.AddButton(wxID_NO, from_u8("Imprimir como Mochileiro"), outra.empty());
-        const int r = dlg.ShowModal();
-        if (r == wxID_YES) {
-            if (Tab* tab = wxGetApp().get_tab(Preset::TYPE_PRINTER)) tab->select_preset(outra);
-        } else if (r == wxID_NO) {
+        // Studio 1.12.25 (Hugo, 27/12/2026: "tem que ser simples, pois as pessoas não sabem usar direito"): o 3MF de fora
+        // traz a impressora do arquivo, sem endereço de envio, por cima da dele (a Xena, com Moonraker), e o Imprimir
+        // voltava calado. Sem pergunta: abre o Imprimir como Mochileiro, que já lista as impressoras do modelo do arquivo
+        // (com uma só, ela já vem escolhida). Sem a conta dos Mochileiros, só o aviso curto.
+        NetworkAgent* agente = wxGetApp().getAgent();
+        if (agente && agente->is_user_login(ORCA_CLOUD_PROVIDER))
             StudioImprimirDialog::abrir(this, false);
-        }
+        else
+            MessageDialog(this, from_u8("Esta impressora não tem endereço para enviar. Escolha a sua impressora na lista do alto."),
+                          from_u8("Imprimir"), wxOK).ShowModal();
         return;
     }
 
