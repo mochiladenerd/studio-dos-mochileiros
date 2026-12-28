@@ -2222,7 +2222,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Pedidos na Mochila de Nerd: Em nome de escolhe por qual conta sai o pedido, já com a pessoal (1.12.26)\n"
+                                                     "• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
                                                      "• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
                                                      "• Imprimir numa impressora que veio no arquivo, sem endereço de envio, abre direto o Imprimir como Mochileiro (1.12.25)\n"
                                                      "• Tema escuro: botões, a linha escolhida da fila e o cartão da tela inicial legíveis; Imprimir como Mochileiro apagado fica cinza (1.12.24)\n"

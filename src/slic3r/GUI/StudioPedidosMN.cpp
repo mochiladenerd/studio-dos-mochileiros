@@ -62,6 +62,9 @@ std::string texto_de(const json& j, const char* k)
     return {};
 }
 
+// 1.12.26 (Hugo, 28/12/2026): as contas em nome de quem o pedido pode sair (a pessoal primeiro), vindas do portal.
+std::vector<std::pair<int, std::string>> s_contas;
+
 int numero_de(const json& j, const char* k)
 {
     if (!j.is_object() || !j.contains(k)) return 0;
@@ -486,6 +489,9 @@ void StudioPedidosMN::encher()
         m_estado->SetLabel(tx(texto_de(j, "texto").empty() ? "O portal não mandou os pedidos." : texto_de(j, "texto")));
         return;
     }
+    s_contas.clear();
+    for (const auto& c : j.value("contas", json::array()))
+        if (numero_de(c, "id") > 0) s_contas.emplace_back(numero_de(c, "id"), texto_de(c, "nome"));
     if (s_mostrar) { m_escolhido = s_mostrar; s_mostrar = 0; }
     m_cartoes->Freeze();
     m_cart->Clear(false);
@@ -780,6 +786,17 @@ void StudioPedidosMN::mostrar()
         receber->SetSelection(texto_de(p, "receber") == "entregar" ? 1 : 0);
         g->Add(receber, 0, wxEXPAND);
         m_det->Add(g, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+        // Em nome de: só aparece para quem participa de mais de uma conta; já vem com a pessoal (a primeira)
+        wxChoice* em_nome = nullptr;
+        if (s_contas.size() > 1) {
+            auto* ln = new wxBoxSizer(wxHORIZONTAL);
+            ln->Add(new wxStaticText(w, wxID_ANY, tx("Em nome de")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
+            em_nome = new wxChoice(w, wxID_ANY);
+            for (const auto& c : s_contas) em_nome->Append(tx(c.second));
+            em_nome->SetSelection(0);
+            ln->Add(em_nome, 1, wxEXPAND);
+            m_det->Add(ln, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
+        }
         auto* lr = new wxBoxSizer(wxHORIZONTAL);
         lr->Add(new wxStaticText(w, wxID_ANY, tx("Recado")), 0, wxALIGN_TOP | wxTOP | wxRIGHT, FromDIP(4));
         auto* recado = new wxTextCtrl(w, wxID_ANY, tx(texto_de(p, "recado")), wxDefaultPosition, wxSize(-1, FromDIP(50)), wxTE_MULTILINE);
@@ -791,7 +808,7 @@ void StudioPedidosMN::mostrar()
         auto* enviar = new Button(w, tx("Enviar para orçamento"));
         enviar->SetStyle(ButtonStyle::Confirm, ButtonType::Choice);
         enviar->Enable(numero_de(p, "n_itens") > 0);
-        enviar->Bind(wxEVT_BUTTON, [this, pid, prazo, receber, recado](wxCommandEvent&) {
+        enviar->Bind(wxEVT_BUTTON, [this, pid, prazo, receber, recado, em_nome](wxCommandEvent&) {
             const std::string br = into_u8(prazo->GetValue());
             const std::string iso = StudioMN::data_iso(br);
             if (!br.empty() && iso.empty() && br.find("pressa") == std::string::npos) {
@@ -805,8 +822,11 @@ void StudioPedidosMN::mostrar()
             dlg.SetButtonLabel(wxID_YES, tx("Enviar"));
             dlg.SetButtonLabel(wxID_NO, tx("Cancelar"));
             if (dlg.ShowModal() != wxID_YES) return;
-            acao(json({{"id", pid}, {"acao", "enviar"}, {"prazo", iso}, {"receber", receber->GetSelection() == 1 ? "entregar" : "retirar"},
-                       {"recado", into_u8(recado->GetValue())}}).dump());
+            json corpo = {{"id", pid}, {"acao", "enviar"}, {"prazo", iso}, {"receber", receber->GetSelection() == 1 ? "entregar" : "retirar"},
+                          {"recado", into_u8(recado->GetValue())}};
+            if (em_nome && em_nome->GetSelection() >= 0 && em_nome->GetSelection() < (int) s_contas.size())
+                corpo["conta"] = s_contas[em_nome->GetSelection()].first;
+            acao(corpo.dump());
         });
         bts->Add(enviar, 0, wxRIGHT, FromDIP(8));
         auto* guardar = new Button(w, tx("Guardar prazo e recado"));
