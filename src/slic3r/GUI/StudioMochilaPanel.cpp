@@ -328,6 +328,10 @@ std::string explicar_erro(const std::string& erro)
     std::string m = erro;
     for (auto& c : m) c = (char) std::tolower((unsigned char) c);
     auto tem = [&m](const char* x) { return m.find(x) != std::string::npos; };
+    // 1.12.26: o -26 é a trava da Bambu para fatiador de fora (a rede está boa): o caminho é o portal
+    if (tem("-26") || tem("barrou o envio direto"))
+        return "A Bambu barrou o envio direto desta impressora para fatiadores de fora (código -26). A rede e a impressora estão "
+               "boas. Toque em Mandar pelo portal: vai pela Fila da Farm, que imprime nesta impressora normalmente.";
     if (tem("retrieving printer information") || tem("informações da impressora"))
         return "A impressora ainda estava se apresentando ao Studio. Espere uns segundos e mande de novo.";
     if (tem("storage") || tem("sd card") || tem("cartão") || tem("armazenamento"))
@@ -1001,7 +1005,7 @@ public:
                 const bool serve = m_item.modelo_id.empty() || obj->printer_type.empty() || obj->printer_type == m_item.modelo_id;
                 if (!serve) continue;
                 const std::string chave = "PORT:" + obj->get_dev_id();
-                if (obj->studio_do_portal && obj->get_dev_id() == preferida) pref = chave;
+                if ((obj->studio_do_portal && obj->get_dev_id() == preferida) || preferida == chave) pref = chave;
                 std::string sit = obj->studio_situacao.empty() ? situacao_da_impressora(obj) : obj->studio_situacao;
                 if (!obj->is_online()) sit = "Desligada";
                 m_todas.push_back({chave, nome_da_impressora(obj) + " - " + sit + " - pelo portal", nome_da_impressora(obj), "portal",
@@ -1927,6 +1931,17 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
         if (DeviceManager* dev = wxGetApp().getDeviceManager()) dev->set_selected_machine(m_itens[i].impressora_id);
         if (wxGetApp().mainframe) wxGetApp().mainframe->select_tab(wxString(TAB_ID_MONITOR));
     });
+    // 1.12.26: depois do -26 da Bambu, um toque abre o Mandar já com esta impressora pelo portal (Fila da Farm)
+    m_det_portal = new wxButton(m_det, wxID_ANY, tx("Mandar pelo portal"));
+    m_det_portal->SetBackgroundColour(LARANJA);
+    m_det_portal->SetForegroundColour(*wxWHITE);
+    m_det_portal->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        const int i = posicao(m_escolhido);
+        if (i < 0) return;
+        mandar(m_escolhido, "PORT:" + m_itens[i].impressora_id);
+    });
+    m_det_portal->Hide();
+    d_bt->Add(m_det_portal, 0, wxRIGHT, FromDIP(6));
     d_bt->Add(m_det_mandar, 0, wxRIGHT, FromDIP(6));
     d_bt->Add(m_det_pausar, 0, wxRIGHT, FromDIP(6));
     d_bt->Add(m_det_parar, 0, wxRIGHT, FromDIP(6));
@@ -2207,7 +2222,8 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
+                                                     "• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
                                                      "• Imprimir numa impressora que veio no arquivo, sem endereço de envio, abre direto o Imprimir como Mochileiro (1.12.25)\n"
                                                      "• Tema escuro: botões, a linha escolhida da fila e o cartão da tela inicial legíveis; Imprimir como Mochileiro apagado fica cinza (1.12.24)\n"
                                                      "• Tema escuro nas telas da Mochila de Nerd: cartões, listas e janelas acompanham o tema (1.12.23)\n"
@@ -3320,6 +3336,7 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det->Layout();
     };
     m_det_mandar->Show(false);
+    m_det_portal->Show(false);
     m_det_pausar->Show(false);
     m_det_parar->Show(false);
     m_det_dispositivo->Show(false);
@@ -3496,6 +3513,8 @@ void StudioMochilaPanel::mostrar_detalhes()
         sit = "Com erro";
         m_det_situacao->SetForegroundColour(VERMELHO);
         vivo = "Por quê: " + explicar_erro(it.erro) + (it.erro.empty() ? "" : "\n\nO que a impressora disse: " + it.erro);
+        if (it.erro.find("-26") != std::string::npos && it.impressora_id.rfind("PORT:", 0) != 0 && !it.impressora_id.empty())
+            m_det_portal->Show();
         m_det_mandar->SetLabel(tx("Mandar de novo"));
         m_det_mandar->Show();
     } else {

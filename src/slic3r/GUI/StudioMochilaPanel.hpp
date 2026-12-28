@@ -190,6 +190,7 @@ private:
     wxStaticText*   m_det_info{nullptr};
     wxStaticText*   m_det_vivo{nullptr};
     wxButton*       m_det_mandar{nullptr};
+    wxButton*       m_det_portal{nullptr};
     wxButton*       m_det_pausar{nullptr};
     wxButton*       m_det_parar{nullptr};
     wxButton*       m_det_dispositivo{nullptr};

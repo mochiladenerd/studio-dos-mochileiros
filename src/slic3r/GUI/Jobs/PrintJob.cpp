@@ -746,13 +746,16 @@ void PrintJob::process(Ctl &ctl)
             msg_text = send_print_failed_str;
         }
 
+        // Studio 1.12.26 (Hugo, 28/12/2026): o -26 dizia "via LAN" e a fila mandava conferir a rede, que estava boa.
+        if (result == BAMBU_NETWORK_SIGNED_ERROR)
+            msg_text = from_u8("A Bambu barrou o envio direto para esta impressora (código -26).");
         if (result != BAMBU_NETWORK_ERR_CANCELED) {
             ctl.show_error_info(msg_text, 0, "", "");
             // Studio 1.12.17: oferece mandar o erro ao portal, com o código da Bambu e a impressora
             std::string erro_m = msg_text + " (código " + std::to_string(result) + ")";
             if (result == BAMBU_NETWORK_SIGNED_ERROR)   // Hugo, 21/12/2026: o "Failed to send" com código 0 era este
-                erro_m = "A Bambu recusou a assinatura do envio pela nuvem (código -26), e o Studio não conseguiu mandar pela rede local. "
-                         "Mande pela Minha Fábrica na Plataforma (Imprimir como Mochileiro) enquanto isso.";
+                erro_m = "A Bambu barrou o envio direto para esta impressora (código -26), pela nuvem e pela rede local. A rede está "
+                         "boa: mande pela Minha Fábrica na Plataforma (Imprimir como Mochileiro) ou, na fila, toque em Mandar pelo portal.";
             const std::string erro_d = m_dev_id;
             wxGetApp().CallAfter([erro_m, erro_d]() {
                 std::string nome = erro_d;
