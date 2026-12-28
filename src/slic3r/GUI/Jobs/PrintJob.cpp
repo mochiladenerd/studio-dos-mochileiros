@@ -748,7 +748,7 @@ void PrintJob::process(Ctl &ctl)
 
         // Studio 1.12.26 (Hugo, 28/12/2026): o -26 dizia "via LAN" e a fila mandava conferir a rede, que estava boa.
         if (result == BAMBU_NETWORK_SIGNED_ERROR)
-            msg_text = from_u8("A Bambu barrou o envio direto para esta impressora (código -26).");
+            msg_text = std::string("A Bambu barrou o envio direto para esta impressora (código -26).");
         if (result != BAMBU_NETWORK_ERR_CANCELED) {
             ctl.show_error_info(msg_text, 0, "", "");
             // Studio 1.12.17: oferece mandar o erro ao portal, com o código da Bambu e a impressora
