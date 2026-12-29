@@ -2262,6 +2262,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
                                                      "• Textos que cortavam em Versão e ajuda e o \"Imprimindo - 0%\" acertados (1.12.27)\n"
                                                      "• Fila deste computador: a impressão que terminou enche a barra e espera o ✓ Está ok, aí fica Concluída; o andamento chega de todas as impressoras (1.12.27)\n"
                                                      "• O arquivo mandado leva o nome do projeto e o da placa (sem nome, projeto_plate_N) (1.12.27)\n"
+                                                     "• No tema escuro, a placa escolhida na fila fica destacada em laranja (1.12.27)\n"
                                                      "• Pedidos na Mochila de Nerd: Em nome de escolhe por qual conta sai o pedido, já com a pessoal (1.12.26)\n"
                                                      "• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
                                                      "• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
@@ -3337,7 +3338,10 @@ void StudioMochilaPanel::atualizar_linhas()
             ln.mandar->Show(it.situacao.empty() || it.situacao == "erro" || it.situacao == "terminou" || it.situacao == "enviada");
             ln.mandar->SetLabel(tx(it.situacao.empty() ? "Mandar" : (it.situacao == "terminou" && !it.confirmada) ? "✓ Está ok" : "Mandar de novo"));
         }
-        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? studio_fundo(wxColour(255, 240, 225)) : ln.copia ? studio_fundo(wxColour(250, 250, 250)) : wxNullColour);
+        // 1.12.27 (Hugo, 29/12/2026): no tema escuro o creme da escolhida e o cinza das cópias viravam a mesma cor;
+        // a escolhida agora tem um laranja escuro próprio, e não se sabia em que placa se estava
+        const wxColour escolhida = GUI_App::dark_mode() ? wxColour(0x6B, 0x3D, 0x18) : wxColour(255, 228, 200);
+        ln.painel->SetBackgroundColour(ln.id == m_escolhido ? escolhida : ln.copia ? studio_fundo(wxColour(250, 250, 250)) : wxNullColour);
         ln.painel->Layout();
         ln.painel->Refresh();
     }
