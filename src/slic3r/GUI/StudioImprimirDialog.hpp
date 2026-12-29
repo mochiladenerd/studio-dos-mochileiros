@@ -19,7 +19,7 @@
 #include <wx/scrolwin.h>
 
 class wxStaticText;
-class wxChoice;
+class StudioEscolha;
 class wxSpinCtrl;
 class wxBoxSizer;
 class wxStaticBitmap;
@@ -96,7 +96,7 @@ private:
     wxBoxSizer*   m_caixa_mn{nullptr};
     wxFlexGridSizer* m_mn_grade{nullptr};
     wxTextCtrl*   m_mn_recado{nullptr};
-    std::vector<wxChoice*>   m_mn_escolhas;
+    std::vector<StudioEscolha*>   m_mn_escolhas;
     std::vector<std::string> m_mn_fil;      // "Cor 1 - PLA #FFFFFF", uma por filamento do arquivo
     std::vector<int>         m_mn_ext;      // o número do filamento de cada linha de m_mn_fil
     bool          m_mn_chegou{false}, m_mn_pedido{false}, m_mn_pode{false};
@@ -109,12 +109,12 @@ private:
     void          atualizar_mochila();
     void          confirmar_mochila();
     bool          serve_na_mochila() const;
-    wxChoice*     m_imp{nullptr};
-    wxChoice*     m_como{nullptr};
+    StudioEscolha*     m_imp{nullptr};
+    StudioEscolha*     m_como{nullptr};
     // 1.12.10 (Hugo, 19/12/2026: "quando eu mandar imprimir ter a opção de colocar a quantidade"): as cópias andam
     // juntas (uma ordem só na Farm, um grupo na fila deste computador)
     wxSpinCtrl*   m_qtd{nullptr};
-    wxChoice*     m_dividir{nullptr};
+    StudioEscolha*     m_dividir{nullptr};
     wxStaticText* m_r_dividir{nullptr};
     wxStaticText* m_total{nullptr};
     int           m_tempo_s{0};

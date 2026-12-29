@@ -1,4 +1,5 @@
 #include "StudioTema.hpp"
+#include "StudioEscolha.hpp"
 #include "StudioMochilaPanel.hpp"
 #include "StudioPedidosMN.hpp"
 #include "WebUserLoginDialog.hpp"
@@ -961,7 +962,7 @@ public:
         m_livres = new wxCheckBox(this, wxID_ANY, tx("Livres primeiro"));
         lo->Add(m_livres, 0, wxALIGN_CENTER_VERTICAL);
         meio->Add(lo, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
-        m_lista = new wxChoice(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(640), -1));
+        m_lista = new StudioEscolha(this, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(640), -1));
         meio->Add(m_lista, 0, wxEXPAND);
         m_fora = new wxStaticText(this, wxID_ANY, wxEmptyString);
         m_fora->SetForegroundColour(CINZA);
@@ -1610,7 +1611,7 @@ private:
     wxCheckBox*               m_livres{nullptr};
     std::vector<MaterialItem*> m_itens;   // um quadradinho do Orca por filamento do arquivo
     AmsMapingPopup*           m_popup{nullptr};
-    wxChoice*                 m_lista{nullptr};
+    StudioEscolha*                 m_lista{nullptr};
     wxStaticText*             m_atualizar{nullptr};
     wxStaticText*             m_rolos_msg{nullptr};
     wxTimer                   m_timer;
@@ -1865,7 +1866,7 @@ wxWindow* StudioMochilaPanel::montar_fila(wxWindow* pai)
     m_aviso_livre = new wxCheckBox(p, wxID_ANY, tx("Avisar quando esta impressora terminar e oferecer a próxima:"));
     m_aviso_livre->SetToolTip(tx("O Studio não manda sozinho: a peça que acabou está na mesa. Ele avisa, você tira a peça "
                                  "e toca em Mandar a próxima."));
-    m_imp_aviso = new wxChoice(p, wxID_ANY);
+    m_imp_aviso = new StudioEscolha(p, wxID_ANY);
     l_aviso->Add(m_aviso_livre, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
     l_aviso->Add(m_imp_aviso, 1, wxALIGN_CENTER_VERTICAL);
     esq->Add(l_aviso, 0, wxEXPAND | wxTOP, FromDIP(8));
@@ -2263,6 +2264,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
                                                      "• Fila deste computador: a impressão que terminou enche a barra e espera o ✓ Está ok, aí fica Concluída; o andamento chega de todas as impressoras (1.12.27)\n"
                                                      "• O arquivo mandado leva o nome do projeto e o da placa (sem nome, projeto_plate_N) (1.12.27)\n"
                                                      "• No tema escuro, a placa escolhida na fila fica destacada em laranja (1.12.27)\n"
+                                                     "• As listas de escolha (impressora, como vai, pedido...) seguem o tema escuro: a linha sob a seta fica legível (1.12.27)\n"
                                                      "• Pedidos na Mochila de Nerd: Em nome de escolhe por qual conta sai o pedido, já com a pessoal (1.12.26)\n"
                                                      "• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
                                                      "• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
@@ -2686,7 +2688,7 @@ void StudioMochilaPanel::ligar_impressora()
     passo("1. Marca");
     wxArrayString nomes;
     for (const auto& m : marcas) nomes.Add(tx(m.nome));
-    auto* marca = new wxChoice(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, nomes);
+    auto* marca = new StudioEscolha(&dlg, wxID_ANY, wxDefaultPosition, wxDefaultSize, nomes);
     marca->SetSelection(0);
     raiz->Add(marca, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
     auto* exemplos = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
@@ -2694,7 +2696,7 @@ void StudioMochilaPanel::ligar_impressora()
     raiz->Add(exemplos, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(4));
     raiz->AddSpacer(FromDIP(4));
     passo("2. Como ligar");
-    auto* jeito = new wxChoice(&dlg, wxID_ANY);
+    auto* jeito = new StudioEscolha(&dlg, wxID_ANY);
     raiz->Add(jeito, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, FromDIP(6));
     auto* jeito_txt = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
     jeito_txt->SetForegroundColour(CINZA);

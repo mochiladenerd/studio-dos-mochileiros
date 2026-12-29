@@ -17,7 +17,7 @@
 class wxStaticText;
 class wxSizer;
 class wxTextCtrl;
-class wxChoice;
+class StudioEscolha;
 class wxSpinCtrl;
 #include <wx/scrolwin.h>
 class wxCheckBox;
@@ -52,7 +52,7 @@ private:
     struct Imp  { std::string chave, nome, modelo, estado; bool online{false}; };
     struct Item { std::string id, nome; };
     // escolha: 0 = o do arquivo, 1 = por tipo e cor (tipo e corn), 2+ = um filamento exato do cadastro
-    struct Cor  { std::string chave, rotulo, tipo_arquivo; wxChoice* escolha{nullptr}; wxChoice* tipo{nullptr}; wxChoice* corn{nullptr}; };
+    struct Cor  { std::string chave, rotulo, tipo_arquivo; StudioEscolha* escolha{nullptr}; StudioEscolha* tipo{nullptr}; StudioEscolha* corn{nullptr}; };
 
     Plater*        m_plater{nullptr};
     int            m_placa{1};
@@ -78,41 +78,41 @@ private:
     // Imprimir agora
     wxRadioButton* m_ag_qualquer{nullptr};
     wxRadioButton* m_ag_esta{nullptr};
-    wxChoice*      m_ag_imp{nullptr};
+    StudioEscolha*      m_ag_imp{nullptr};
     wxSpinCtrl*    m_ag_copias{nullptr};
 
     // Nova ordem
     wxScrolledWindow* m_nova{nullptr};
     wxTextCtrl*    m_nome{nullptr};
-    wxChoice*      m_origem{nullptr};
+    StudioEscolha*      m_origem{nullptr};
     wxTextCtrl*    m_busca{nullptr};
-    wxChoice*      m_cliente{nullptr};
-    wxChoice*      m_pedido{nullptr};
+    StudioEscolha*      m_cliente{nullptr};
+    StudioEscolha*      m_pedido{nullptr};
     wxSizer*       m_linha_cliente{nullptr};
     wxSizer*       m_linha_pedido{nullptr};
     wxSpinCtrl*    m_copias{nullptr};
-    wxChoice*      m_posicao{nullptr};
-    wxChoice*      m_mesa{nullptr};
-    wxChoice*      m_loop{nullptr};
+    StudioEscolha*      m_posicao{nullptr};
+    StudioEscolha*      m_mesa{nullptr};
+    StudioEscolha*      m_loop{nullptr};
     wxSpinCtrl*    m_esfriar{nullptr};
     wxSizer*       m_caixa_cores{nullptr};
     wxCheckBox*    m_sem_fluxo{nullptr};
     wxCheckBox*    m_sem_linha{nullptr};
     wxCheckBox*    m_sem_foto{nullptr};
     wxCheckBox*    m_sem_nivel{nullptr};
-    wxChoice*      m_onde{nullptr};
-    wxChoice*      m_grupo{nullptr};
+    StudioEscolha*      m_onde{nullptr};
+    StudioEscolha*      m_grupo{nullptr};
     wxCheckListBox* m_lista{nullptr};
     // Studio 1.12.25 (Hugo, 27/12/2026): cada placa marcada com a sua quantidade de mesas (o prédio de 36 placas).
     wxScrolledWindow*        m_placas{nullptr};
     std::vector<wxCheckBox*> m_placa_chk;
     std::vector<wxSpinCtrl*> m_placa_qtd;
     Button*        m_fatiar_tudo{nullptr};
-    wxChoice*      m_como{nullptr};
+    StudioEscolha*      m_como{nullptr};
     wxStaticText*  m_dica_como{nullptr};
 
     // Juntar
-    wxChoice*      m_ordem{nullptr};
+    StudioEscolha*      m_ordem{nullptr};
     wxSpinCtrl*    m_j_copias{nullptr};
 
     wxStaticText*  m_aviso{nullptr};

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include "GUI_App.hpp"
 #include "Widgets/Button.hpp"
+#include "Widgets/ComboBox.hpp"
 #include "Widgets/StateColor.hpp"
 
 namespace Slic3r { namespace GUI {
@@ -52,6 +53,7 @@ inline void studio_tema(wxWindow* w)
 {
     if (!w || !GUI_App::dark_mode()) return;
     if (dynamic_cast<Button*>(w)) return;   // o botão do Orca já segue o tema
+    if (dynamic_cast<ComboBox*>(w)) return;   // a lista do Orca também (1.12.27)
     // 1.12.24 (Hugo, 24/12/2026): o botão do sistema ficava branco com a letra clara; sem cor viva, vira cinza escuro
     if (auto* b = dynamic_cast<wxButton*>(w)) {
         if (!studio_viva(b->GetBackgroundColour())) {

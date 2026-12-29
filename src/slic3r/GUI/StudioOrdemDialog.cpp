@@ -1,4 +1,5 @@
 #include "StudioTema.hpp"
+#include "StudioEscolha.hpp"
 #include "StudioOrdemDialog.hpp"
 
 #include <algorithm>
@@ -303,7 +304,7 @@ void StudioOrdemDialog::montar_agora(wxWindow* pai)
     m_ag_qualquer = new wxRadioButton(p, wxID_ANY, tx("Qualquer livre com a cor (a primeira do modelo que ficar pronta)"),
                                       wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
     m_ag_esta = new wxRadioButton(p, wxID_ANY, tx("Esta impressora:"));
-    m_ag_imp  = new wxChoice(p, wxID_ANY);
+    m_ag_imp  = new StudioEscolha(p, wxID_ANY);
     m_ag_qualquer->SetValue(true);
     m_ag_qualquer->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { atualizar(); });
     m_ag_esta->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { atualizar(); });
@@ -337,7 +338,7 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     m_nome = new wxTextCtrl(p, wxID_ANY, tx(m_nome_projeto));
     c1->Add(m_nome, 0, wxEXPAND | wxTOP | wxBOTTOM, esp);
     c1->Add(rotulo(p, "De onde vem esta ordem"), 0);
-    m_origem = new wxChoice(p, wxID_ANY);
+    m_origem = new StudioEscolha(p, wxID_ANY);
     m_origem->Append(tx("Manual - abre uma ordem com o nome que você der"));
     m_origem->Append(tx("Cliente - abre um pedido de serviço para ele"));
     m_origem->Append(tx("Pedido - um pedido de serviço em aberto"));
@@ -351,14 +352,14 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     auto* buscar = new Button(p, tx("Buscar"));
     buscar->SetStyle(ButtonStyle::Regular, ButtonType::Choice);
     buscar->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { buscar_clientes(); });
-    m_cliente = new wxChoice(p, wxID_ANY);
+    m_cliente = new StudioEscolha(p, wxID_ANY);
     m_cliente->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     m_linha_cliente->Add(m_busca, 1, wxALIGN_CENTER_VERTICAL | wxRIGHT, esp);
     m_linha_cliente->Add(buscar, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, esp);
     m_linha_cliente->Add(m_cliente, 1, wxALIGN_CENTER_VERTICAL);
     c1->Add(m_linha_cliente, 0, wxEXPAND | wxBOTTOM, esp);
     m_linha_pedido = new wxBoxSizer(wxHORIZONTAL);
-    m_pedido = new wxChoice(p, wxID_ANY);
+    m_pedido = new StudioEscolha(p, wxID_ANY);
     m_pedido->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     m_linha_pedido->Add(m_pedido, 1);
     c1->Add(m_linha_pedido, 0, wxEXPAND | wxBOTTOM, esp);
@@ -367,7 +368,7 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     l2->Add(rotulo(p, "Cópias de cada mesa"));
     l2->Add(rotulo(p, "Posição na fila"));
     m_copias = new wxSpinCtrl(p, wxID_ANY, "1", wxDefaultPosition, wxSize(FromDIP(90), -1), wxSP_ARROW_KEYS, 1, 200, 1);
-    m_posicao = new wxChoice(p, wxID_ANY);
+    m_posicao = new StudioEscolha(p, wxID_ANY);
     m_posicao->Append(tx("No fim da fila"));
     m_posicao->Append(tx("No topo (o próximo a sair)"));
     m_posicao->SetSelection(0);
@@ -382,10 +383,10 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     l3->AddGrowableCol(1);
     l3->Add(rotulo(p, "Tipo de mesa"));
     l3->Add(rotulo(p, "Rodar em loop"));
-    m_mesa = new wxChoice(p, wxID_ANY);
+    m_mesa = new StudioEscolha(p, wxID_ANY);
     m_mesa->Append(tx("Qualquer mesa"));
     m_mesa->SetSelection(0);
-    m_loop = new wxChoice(p, wxID_ANY);
+    m_loop = new StudioEscolha(p, wxID_ANY);
     m_loop->Append(tx("Não: a mesa é limpa à mão"));
     m_loop->SetSelection(0);
     m_loop->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
@@ -402,7 +403,7 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     for (Cor& cor : m_cores) {
         auto* linha = new wxBoxSizer(wxHORIZONTAL);
         auto* nome = new wxStaticText(p, wxID_ANY, tx(cor.rotulo), wxDefaultPosition, wxSize(FromDIP(150), -1));
-        cor.escolha = new wxChoice(p, wxID_ANY);
+        cor.escolha = new StudioEscolha(p, wxID_ANY);
         cor.escolha->Append(tx("O do arquivo (qualquer rolo dessa cor)"));
         cor.escolha->Append(tx("Por tipo e cor (qualquer rolo assim)"));
         cor.escolha->SetSelection(0);
@@ -411,8 +412,8 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
         linha->Add(cor.escolha, 1, wxALIGN_CENTER_VERTICAL);
         m_caixa_cores->Add(linha, 0, wxEXPAND | wxTOP, esp);
         auto* linha2 = new wxBoxSizer(wxHORIZONTAL);
-        cor.tipo = new wxChoice(p, wxID_ANY);
-        cor.corn = new wxChoice(p, wxID_ANY);
+        cor.tipo = new StudioEscolha(p, wxID_ANY);
+        cor.corn = new StudioEscolha(p, wxID_ANY);
         cor.tipo->SetToolTip(tx("Tipo do filamento"));
         cor.corn->SetToolTip(tx("Cor do filamento, pelos nomes de cor da conta"));
         linha2->AddSpacer(FromDIP(156));
@@ -468,14 +469,14 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
     });
     c2->Add(m_fatiar_tudo, 0, wxBOTTOM, FromDIP(8));
     c2->Add(rotulo(p, "Onde imprimir"), 0);
-    m_onde = new wxChoice(p, wxID_ANY);
+    m_onde = new StudioEscolha(p, wxID_ANY);
     m_onde->Append(tx("Qualquer livre (a primeira do modelo do arquivo)"));
     m_onde->Append(tx("Grupo de impressoras"));
     m_onde->Append(tx("Escolher as impressoras"));
     m_onde->SetSelection(0);
     m_onde->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     c2->Add(m_onde, 0, wxEXPAND | wxTOP | wxBOTTOM, esp);
-    m_grupo = new wxChoice(p, wxID_ANY);
+    m_grupo = new StudioEscolha(p, wxID_ANY);
     m_grupo->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     c2->Add(m_grupo, 0, wxEXPAND | wxBOTTOM, esp);
     m_lista = new wxCheckListBox(p, wxID_ANY, wxDefaultPosition, wxSize(-1, FromDIP(170)));
@@ -484,7 +485,7 @@ void StudioOrdemDialog::montar_nova(wxWindow* pai)
 
     // 4 Como sai
     c2->Add(passo(p, "4", "COMO SAI"), 0, wxBOTTOM, FromDIP(6));
-    m_como = new wxChoice(p, wxID_ANY);
+    m_como = new StudioEscolha(p, wxID_ANY);
     m_como->Append(tx("Liberar cada mesa"));
     m_como->Append(tx("Liberar a ordem"));
     m_como->Append(tx("Sozinho"));
@@ -506,7 +507,7 @@ void StudioOrdemDialog::montar_juntar(wxWindow* pai)
     p->SetBackgroundColour(*wxWHITE);
     auto* s = new wxBoxSizer(wxVERTICAL);
     s->Add(rotulo(p, "Ordem aberta"), 0);
-    m_ordem = new wxChoice(p, wxID_ANY);
+    m_ordem = new StudioEscolha(p, wxID_ANY);
     m_ordem->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     s->Add(m_ordem, 0, wxEXPAND | wxTOP | wxBOTTOM, FromDIP(4));
     s->Add(rotulo(p, "Esta placa entra como mais um arquivo da ordem. Mesa, cores, ajustes, onde imprime e\n"

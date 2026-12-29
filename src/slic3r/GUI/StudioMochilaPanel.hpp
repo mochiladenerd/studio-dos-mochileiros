@@ -32,7 +32,7 @@ class wxStaticText;
 class wxStaticBitmap;
 class wxSizer;
 class wxBoxSizer;
-class wxChoice;
+class StudioEscolha;
 class wxCheckBox;
 class wxTimer;
 class wxGauge;
@@ -203,7 +203,7 @@ private:
     std::string     m_det_foto_de;
 
     // Aviso quando terminar
-    wxChoice*   m_imp_aviso{nullptr};
+    StudioEscolha*   m_imp_aviso{nullptr};
     wxCheckBox* m_aviso_livre{nullptr};
     wxTimer*    m_vigia{nullptr};
     wxTimer*    m_vivo{nullptr};

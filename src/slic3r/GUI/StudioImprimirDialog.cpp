@@ -1,4 +1,5 @@
 #include "StudioTema.hpp"
+#include "StudioEscolha.hpp"
 #include "StudioImprimirDialog.hpp"
 
 #include <wx/display.h>
@@ -439,14 +440,14 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     r_imp->SetForegroundColour(CINZA);
     m_r_imp = r_imp;
     dir->Add(r_imp, 0, wxBOTTOM, FromDIP(4));
-    m_imp = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_imp = new StudioEscolha(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     dir->Add(m_imp, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
 
     auto* r_como = new wxStaticText(m_rolo, wxID_ANY, tx("Como vai"));
     r_como->SetForegroundColour(CINZA);
     m_r_como = r_como;
     dir->Add(r_como, 0, wxBOTTOM, FromDIP(4));
-    m_como = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_como = new StudioEscolha(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_como->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { atualizar(); });
     dir->Add(m_como, 0, wxEXPAND | wxBOTTOM, FromDIP(12));
 
@@ -494,7 +495,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
                 }
             }
             m_mn_grade->Add(r, 0, wxALIGN_CENTER_VERTICAL);
-            auto* ch = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(260), -1));
+            auto* ch = new StudioEscolha(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(260), -1));
             ch->Append(tx("Como no arquivo"));
             ch->SetSelection(0);
             m_mn_escolhas.push_back(ch);
@@ -525,7 +526,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     m_r_dividir = new wxStaticText(m_rolo, wxID_ANY, tx("Dividir entre"));
     m_r_dividir->SetForegroundColour(CINZA);
     dir->Add(m_r_dividir, 0, wxBOTTOM, FromDIP(4));
-    m_dividir = new wxChoice(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
+    m_dividir = new StudioEscolha(m_rolo, wxID_ANY, wxDefaultPosition, wxSize(FromDIP(420), -1));
     m_dividir->Append(tx("As impressoras livres (mais rápido)"));
     m_dividir->Append(tx("Uma impressora, uma depois da outra"));
     m_dividir->SetSelection(0);
@@ -1432,7 +1433,7 @@ void StudioImprimirDialog::encher_mochila(const std::string& corpo)
         m_mn_montagem.emplace_back(id, "Pedido em montagem " + std::to_string(id) + " - " + n + (n == "1" ? " item" : " itens"));
     }
     // As cores da Mochila em cada filamento do arquivo
-    for (wxChoice* ch : m_mn_escolhas) {
+    for (StudioEscolha* ch : m_mn_escolhas) {
         const int sel = ch->GetSelection();
         ch->Clear();
         ch->Append(tx("Como no arquivo"));

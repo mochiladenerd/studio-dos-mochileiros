@@ -1,4 +1,5 @@
 #include "StudioTema.hpp"
+#include "StudioEscolha.hpp"
 #include "StudioPedidosMN.hpp"
 
 #include <algorithm>
@@ -780,18 +781,18 @@ void StudioPedidosMN::mostrar()
         prazo->SetHint(tx("DD/MM/AAAA ou sem pressa"));
         g->Add(prazo, 0, wxEXPAND);
         g->Add(new wxStaticText(w, wxID_ANY, tx("Receber")), 0, wxALIGN_CENTER_VERTICAL);
-        auto* receber = new wxChoice(w, wxID_ANY);
+        auto* receber = new StudioEscolha(w, wxID_ANY);
         receber->Append(tx("Retirar na loja"));
         receber->Append(tx("Receber no meu endereço"));
         receber->SetSelection(texto_de(p, "receber") == "entregar" ? 1 : 0);
         g->Add(receber, 0, wxEXPAND);
         m_det->Add(g, 0, wxEXPAND | wxBOTTOM, FromDIP(8));
         // Em nome de: só aparece para quem participa de mais de uma conta; já vem com a pessoal (a primeira)
-        wxChoice* em_nome = nullptr;
+        StudioEscolha* em_nome = nullptr;
         if (s_contas.size() > 1) {
             auto* ln = new wxBoxSizer(wxHORIZONTAL);
             ln->Add(new wxStaticText(w, wxID_ANY, tx("Em nome de")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-            em_nome = new wxChoice(w, wxID_ANY);
+            em_nome = new StudioEscolha(w, wxID_ANY);
             for (const auto& c : s_contas) em_nome->Append(tx(c.second));
             em_nome->SetSelection(0);
             ln->Add(em_nome, 1, wxEXPAND);
