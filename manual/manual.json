@@ -1,0 +1,577 @@
+{
+ "titulo": "Studio dos Mochileiros",
+ "subtitulo": "O fatiador da Mochila de Nerd",
+ "versao": "1.12.26",
+ "apresentacao": "Este manual ensina a usar o Studio dos Mochileiros do zero: criar a conta, fatiar, imprimir na sua impressora, na sua Fábrica ou na Mochila de Nerd, e resolver os erros mais comuns. Cada aula tem um vídeo no curso do EAD com o mesmo conteúdo. O texto de cada aula é também o roteiro do vídeo, então manual e vídeo contam sempre a mesma coisa.",
+ "modulos": [
+  {
+   "id": "m1",
+   "titulo": "Começando",
+   "resumo": "Criar a conta, instalar o Studio e conhecer a tela inicial.",
+   "aulas": [
+    {
+     "id": "criar-conta",
+     "titulo": "Criar a sua conta na Mochila de Nerd",
+     "objetivo": "Ter a conta dos Mochileiros, que é a mesma do portal, do Studio e do EAD.",
+     "passos": [
+      "Abra mochiladenerd.com.br e clique em Entrar, no alto da página.",
+      "Clique em Criar a minha conta.",
+      "Preencha Seu nome, Nome de usuário, E-mail e Senha.",
+      "Clique em Criar a minha conta.",
+      "Abra o e-mail que chegou e confirme o cadastro.",
+      "Pronto: entre com o seu usuário e a sua senha."
+     ],
+     "dicas": [
+      "O nome de usuário é como você aparece na comunidade. Escolha um fácil de lembrar.",
+      "Esqueceu a senha? Na tela de Entrar, clique em Esqueci minha senha."
+     ],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Tela de cadastro do portal",
+      "E-mail de confirmação"
+     ],
+     "cenas": [
+      "Fala, mochileiro! Antes de tudo, você precisa da sua conta na Mochila de Nerd. É uma conta só para o portal, o Studio e os cursos.",
+      "Abra o portal e clique em Entrar. Depois, em Criar a minha conta.",
+      "Preencha o seu nome, o nome de usuário, o e-mail e uma senha, e clique em Criar a minha conta.",
+      "Confirme pelo e-mail que chegou e pronto: a sua conta está criada."
+     ]
+    },
+    {
+     "id": "instalar",
+     "titulo": "Baixar e instalar o Studio",
+     "objetivo": "Instalar o Studio no Windows, no Mac ou no Linux.",
+     "passos": [
+      "No portal, abra Downloads e escolha Studio dos Mochileiros.",
+      "Baixe o arquivo do seu sistema: Windows (.exe), Mac (.zip) ou Linux (.deb).",
+      "Windows: abra o instalador e siga o Avançar até o fim.",
+      "Mac: abra o .zip e arraste o Studio para a pasta Aplicativos.",
+      "Linux: abra o .deb na Central de Programas ou instale pelo terminal.",
+      "Abra o Studio. Na primeira vez ele pede a sua impressora: escolha a marca e o modelo."
+     ],
+     "dicas": [
+      "O Studio avisa sozinho quando tem versão nova no portal e baixa por dentro dele.",
+      "O Studio tem os seus próprios dados, separados do OrcaSlicer, se você já tiver o Orca instalado."
+     ],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Página de Downloads do portal",
+      "Instalador no Windows"
+     ],
+     "cenas": [
+      "Agora vamos instalar o Studio. No portal, entre em Downloads e escolha o Studio dos Mochileiros.",
+      "Baixe o arquivo do seu computador: Windows, Mac ou Linux.",
+      "Abra o instalador e siga até o fim. Na primeira vez, o Studio pergunta qual é a sua impressora.",
+      "Daqui para frente, quando sair versão nova, o próprio Studio avisa e baixa para você."
+     ]
+    },
+    {
+     "id": "entrar-no-studio",
+     "titulo": "Entrar no Studio com a sua conta",
+     "objetivo": "Ligar o Studio à sua conta para usar a Fábrica, os pedidos e os Ajustes do Nerd.",
+     "passos": [
+      "Abra a tela inicial (o botão da casinha, no canto de cima).",
+      "No alto, à esquerda, ao lado de Conta dos Mochileiros, clique em Entrar.",
+      "Entre com o mesmo usuário e senha do portal.",
+      "Se você participa de mais de uma conta, escolha com qual conta vai trabalhar."
+     ],
+     "dicas": [
+      "Sem entrar, o Studio fatia e imprime normalmente. Entrar libera o que vem do portal."
+     ],
+     "fotos": [
+      "inicio.png"
+     ],
+     "fotos_a_tirar": [
+      "Janela de entrar com a conta",
+      "Escolha da conta"
+     ],
+     "cenas": [
+      "Com o Studio aberto, clique na casinha para ir à tela inicial.",
+      "No alto, ao lado de Conta dos Mochileiros, clique em Entrar e use o mesmo usuário e senha do portal.",
+      "Se você participa de mais de uma conta, escolha com qual vai trabalhar. Pronto, o Studio está ligado ao portal."
+     ]
+    },
+    {
+     "id": "tela-inicial",
+     "titulo": "A tela inicial e o Mochileiros Maker 3D",
+     "objetivo": "Saber o que tem na tela inicial e baixar arquivos prontos do Maker 3D.",
+     "passos": [
+      "Novo Projeto: começa uma placa vazia.",
+      "Abrir Projeto: abre um arquivo 3mf do seu computador.",
+      "Mochileiros Maker 3D: os arquivos da Mochila de Nerd para baixar e imprimir. Os prontos baixam na hora; os personalizados abrem no portal.",
+      "À esquerda: Minhas impressoras, Calculadora de preço, Pedir uma impressão e Meus projetos 3D abrem as telas do portal."
+     ],
+     "dicas": [
+      "Assistir o vídeo, no quadro de boas-vindas, abre a apresentação do Studio."
+     ],
+     "fotos": [
+      "inicio.png"
+     ],
+     "fotos_a_tirar": [
+      "Lista do Mochileiros Maker 3D"
+     ],
+     "cenas": [
+      "Esta é a tela inicial do Studio.",
+      "Aqui você começa um projeto novo ou abre um arquivo do seu computador.",
+      "No Mochileiros Maker 3D ficam os arquivos da Mochila de Nerd. Os prontos baixam na hora e os personalizados abrem no portal.",
+      "E à esquerda ficam os atalhos para as telas do portal, como a calculadora de preço."
+     ]
+    },
+    {
+     "id": "ajustes-do-nerd",
+     "titulo": "Ajustes do Nerd",
+     "objetivo": "Usar as configurações de processo testadas pela Mochila de Nerd.",
+     "passos": [
+      "Entre com a sua conta.",
+      "Abra Mochila de Nerd 3D › Versão e ajuda.",
+      "Em Ajustes do Nerd, clique em Procurar ajustes novos.",
+      "Os ajustes aparecem na lista de Processo do Preparar, na aba Mochila de Nerd."
+     ],
+     "dicas": [
+      "Quando sair ajuste novo, o Studio avisa para você baixar."
+     ],
+     "fotos": [
+      "mn_versao.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Os Ajustes do Nerd são configurações de impressão testadas pela nossa equipe.",
+      "Com a sua conta, abra Mochila de Nerd 3D, Versão e ajuda, e clique em Procurar ajustes novos.",
+      "Eles aparecem na lista de Processo, na hora de preparar a placa."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "m2",
+   "titulo": "Fatiar",
+   "resumo": "Preparar a placa, fatiar e conferir antes de imprimir.",
+   "aulas": [
+    {
+     "id": "preparar",
+     "titulo": "Preparar",
+     "objetivo": "Montar a placa: impressora, filamento, processo e as peças.",
+     "passos": [
+      "Em Impressora, confira o modelo e o bico.",
+      "Em Filamento, escolha o material de cada cor.",
+      "Em Processo, escolha a qualidade (ex.: 0.20mm Standard) ou um Ajuste do Nerd.",
+      "Arraste o arquivo STL ou 3MF para a placa, ou use Arquivo › Importar.",
+      "Use a barra de cima para mover, girar, mudar o tamanho e organizar as peças.",
+      "Clique em Fatiar Placa."
+     ],
+     "dicas": [
+      "Global muda o processo da placa inteira; Objetos muda só a peça escolhida."
+     ],
+     "fotos": [
+      "preparar.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Na aba Preparar você monta a placa.",
+      "À esquerda escolha a impressora, o filamento e o processo, que é a qualidade da impressão.",
+      "Arraste o seu arquivo para a placa e ajuste a posição com a barra de cima.",
+      "Quando estiver tudo certo, clique em Fatiar Placa."
+     ]
+    },
+    {
+     "id": "previsualizar",
+     "titulo": "Pré-visualizar",
+     "objetivo": "Conferir camada por camada, o tempo e o filamento antes de imprimir.",
+     "passos": [
+      "Depois de fatiar, o Studio abre o Pré-visualizar.",
+      "A barra da direita mostra camada por camada; a de baixo, o caminho do bico.",
+      "O quadro mostra o tempo e o filamento de cada parte e a estimativa total.",
+      "Se precisar mudar algo, volte ao Preparar e fatie de novo."
+     ],
+     "dicas": [
+      "Confira a primeira camada: é ela que segura a peça na mesa."
+     ],
+     "fotos": [
+      "previsualizar.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Depois de fatiar, o Studio mostra o Pré-visualizar.",
+      "Arraste a barra da direita para ver camada por camada.",
+      "Aqui você confere o tempo total e quanto filamento vai gastar.",
+      "Tudo certo? Agora é imprimir."
+     ]
+    },
+    {
+     "id": "varias-placas",
+     "titulo": "Várias placas de uma vez",
+     "objetivo": "Fatiar e mandar todas as placas do projeto juntas.",
+     "passos": [
+      "Adicione placas pelo botão de placa nova na barra de cima.",
+      "Use a seta do Fatiar Placa e escolha Fatiar Tudo.",
+      "No Imprimir como Mochileiro, escolha Todas as placas.",
+      "Cada placa vira uma linha na fila, com a sua quantidade."
+     ],
+     "dicas": [],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Projeto com três placas fatiadas"
+     ],
+     "cenas": [
+      "Quando o projeto tem várias placas, dá para fatiar todas de uma vez pela seta do Fatiar Placa.",
+      "Depois, no Imprimir como Mochileiro, escolha Todas as placas.",
+      "Cada placa entra na fila separada, com a sua quantidade."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "m3",
+   "titulo": "Imprimir",
+   "resumo": "Os quatro caminhos para imprimir o que você fatiou.",
+   "aulas": [
+    {
+     "id": "dois-botoes",
+     "titulo": "Imprimir placa x Imprimir como Mochileiro",
+     "objetivo": "Saber quando usar cada botão.",
+     "passos": [
+      "Imprimir placa é o envio padrão do Orca: manda direto para a impressora escolhida.",
+      "Imprimir como Mochileiro abre as opções da Mochila de Nerd: Minha Fábrica na Plataforma, Este computador e Imprimir na Mochila de Nerd.",
+      "Os dois só ficam laranja depois de fatiar, e só aparecem no Preparar e no Pré-visualizar."
+     ],
+     "dicas": [],
+     "fotos": [
+      "imprimir_mochileiro.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "No alto você tem dois botões de imprimir.",
+      "Imprimir placa é o envio de sempre, direto para a impressora.",
+      "Imprimir como Mochileiro abre as opções da Mochila de Nerd: a sua Fábrica, este computador ou imprimir com a gente."
+     ]
+    },
+    {
+     "id": "este-computador",
+     "titulo": "Este computador e a Fila deste computador",
+     "objetivo": "Guardar os arquivos fatiados e mandar para a impressora quando ela estiver livre.",
+     "passos": [
+      "No Imprimir como Mochileiro, escolha Este computador.",
+      "Escolha a impressora, como vai (Mandar agora ou Pôr na fila deste computador) e a quantidade.",
+      "Na aba Mochila de Nerd 3D › Fila deste computador ficam todos os envios, em ordem.",
+      "Clique numa linha para ver os detalhes: impressora, tempo, filamento e cores.",
+      "Com a impressora livre e a mesa limpa, clique em Mandar."
+     ],
+     "dicas": [
+      "A fila fica só neste computador e não precisa da Fábrica.",
+      "Quando uma impressão termina, a impressora fica Mesa com peça até alguém confirmar Mesa limpa."
+     ],
+     "fotos": [
+      "imprimir_mochileiro.png",
+      "mn_fila.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Fala, mochileiro! Esta é a Fila deste computador, dentro da aba Mochila de Nerd 3D.",
+      "Tudo o que você manda para Este computador, no Imprimir como Mochileiro, fica guardado aqui, em ordem.",
+      "Clique numa linha para ver os detalhes ao lado: a impressora, o tempo, o filamento e as cores.",
+      "Com a impressora livre e a mesa limpa, clique em Mandar. O arquivo vai já fatiado, sem voltar para a Preparação.",
+      "Enquanto imprime, a linha mostra o andamento e em qual impressora está.",
+      "E o botão Atualizar recarrega a fila quando você quiser. Simples assim. Até a próxima!"
+     ]
+    },
+    {
+     "id": "minha-fabrica",
+     "titulo": "Minha Fábrica na Plataforma",
+     "objetivo": "Mandar a impressão para a Fila da Farm da sua conta no portal.",
+     "passos": [
+      "Entre com a sua conta (precisa do módulo da Fábrica).",
+      "No Imprimir como Mochileiro, escolha Minha Fábrica na Plataforma.",
+      "Escolha a impressora e como vai: Imprimir agora nesta impressora, Imprimir agora na primeira livre, Nova ordem de serviço ou Juntar a uma ordem aberta.",
+      "Acompanhe no portal, na Fila da Farm, ou na fila do Studio."
+     ],
+     "dicas": [
+      "Só aparecem as impressoras do mesmo modelo para o qual o arquivo foi fatiado."
+     ],
+     "fotos": [
+      "imprimir_fabrica.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Se você tem a Fábrica na plataforma, escolha Minha Fábrica na Plataforma.",
+      "Escolha a impressora e como vai: imprimir agora, na primeira livre, ou abrir uma ordem de serviço para a equipe.",
+      "O Studio só mostra as impressoras do mesmo modelo que você fatiou, para não errar."
+     ]
+    },
+    {
+     "id": "imprimir-na-mochila",
+     "titulo": "Imprimir na Mochila de Nerd",
+     "objetivo": "Pedir para a Mochila de Nerd imprimir para você, com o arquivo já fatiado.",
+     "passos": [
+      "No Imprimir como Mochileiro, escolha Imprimir na Mochila de Nerd.",
+      "Escolha o pedido em montagem ou crie um novo.",
+      "Confira as cores, escreva o recado e a quantidade.",
+      "A placa entra no pedido, que fica Em montagem até você enviar para orçamento."
+     ],
+     "dicas": [
+      "Dá para juntar várias placas no mesmo pedido antes de enviar."
+     ],
+     "fotos": [
+      "imprimir_mochila.png"
+     ],
+     "fotos_a_tirar": [],
+     "cenas": [
+      "Não tem impressora livre? A Mochila de Nerd imprime para você.",
+      "Escolha Imprimir na Mochila de Nerd e o pedido onde a placa vai entrar.",
+      "Confira as cores e a quantidade. O pedido fica em montagem até você mandar para orçamento."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "m4",
+   "titulo": "Impressoras e contas",
+   "resumo": "Ligar as suas contas de marca e as impressoras.",
+   "aulas": [
+    {
+     "id": "contas-das-marcas",
+     "titulo": "Criar a conta na Bambu Lab e na Anycubic",
+     "objetivo": "Ter a conta da marca para ligar as impressoras pela nuvem.",
+     "passos": [
+      "Bambu Lab: crie a conta em bambulab.com e ligue a impressora pelo app Bambu Handy.",
+      "Anycubic: crie a conta no app Anycubic e ligue a impressora por ele.",
+      "Guarde o e-mail e a senha: o Studio vai pedir na hora de ligar."
+     ],
+     "dicas": [
+      "As telas desses sites são das marcas e podem mudar."
+     ],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Cadastro da Bambu Lab",
+      "Cadastro da Anycubic"
+     ],
+     "cenas": [
+      "Para ligar as impressoras pela nuvem, você precisa da conta da marca.",
+      "Na Bambu Lab, crie a conta no site e ligue a impressora pelo app Bambu Handy.",
+      "Na Anycubic, crie a conta no app da Anycubic.",
+      "Com o e-mail e a senha em mãos, vamos ligar no Studio."
+     ]
+    },
+    {
+     "id": "conexoes",
+     "titulo": "Conexões: Bambu, Anycubic e outras marcas",
+     "objetivo": "Ligar as contas e as impressoras ao Studio.",
+     "passos": [
+      "Abra Mochila de Nerd 3D › Conexões.",
+      "Clique em + Nova conexão.",
+      "Escolha a marca: Bambu Lab, Anycubic, ou outra marca pela rede (Snapmaker, Creality, Flashforge, Wondermaker).",
+      "Entre com a conta da marca, ou informe o endereço da impressora na rede.",
+      "Em cada conexão, Ver impressoras mostra as impressoras dela."
+     ],
+     "dicas": [
+      "As conexões ficam só neste computador. Dá para levar uma conta para o portal se você tiver a Fábrica."
+     ],
+     "fotos": [
+      "mn_conexoes.png"
+     ],
+     "fotos_a_tirar": [
+      "Conexões com Bambu e Anycubic ligadas",
+      "Janela Ver impressoras"
+     ],
+     "cenas": [
+      "Em Mochila de Nerd 3D, Conexões, ficam as suas contas e impressoras.",
+      "Clique em Nova conexão e escolha a marca.",
+      "Bambu Lab e Anycubic entram pela conta. As outras marcas entram pelo endereço na rede.",
+      "Em cada conexão, Ver impressoras mostra o que está ligado."
+     ]
+    },
+    {
+     "id": "varias-contas-bambu",
+     "titulo": "Várias contas Bambu",
+     "objetivo": "Trabalhar com impressoras de mais de uma conta Bambu Lab.",
+     "passos": [
+      "Em Conexões, clique em + Nova conexão e escolha Bambu Lab de novo.",
+      "Entre com a outra conta.",
+      "As impressoras das duas contas aparecem juntas, separadas pela conta."
+     ],
+     "dicas": [],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Duas contas Bambu em Conexões"
+     ],
+     "cenas": [
+      "Tem impressoras em mais de uma conta Bambu? Sem problema.",
+      "Em Conexões, adicione outra conexão da Bambu Lab e entre com a outra conta.",
+      "As impressoras das duas contas aparecem juntas."
+     ]
+    },
+    {
+     "id": "dispositivo",
+     "titulo": "Dispositivo",
+     "objetivo": "Ver a impressora ao vivo: câmera, temperaturas, AMS e horas de uso.",
+     "passos": [
+      "Abra a aba Dispositivo.",
+      "À esquerda, a lista das impressoras, separadas por origem: portal, Bambu Lab e Anycubic.",
+      "Clique numa impressora para ver a câmera, o andamento, as temperaturas e os rolos da AMS.",
+      "Passe o mouse no nome para ver o nome completo."
+     ],
+     "dicas": [],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Aba Dispositivo com impressora ligada"
+     ],
+     "cenas": [
+      "Na aba Dispositivo você acompanha a impressora ao vivo.",
+      "À esquerda ficam as impressoras, separadas por onde vieram.",
+      "Clique numa para ver a câmera, o andamento e os rolos da AMS."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "m5",
+   "titulo": "Pedidos na Mochila de Nerd",
+   "resumo": "Do pedido em montagem ao orçamento aprovado.",
+   "aulas": [
+    {
+     "id": "montar-pedido",
+     "titulo": "Montar o pedido",
+     "objetivo": "Juntar as placas no pedido antes de pedir o orçamento.",
+     "passos": [
+      "Abra Mochila de Nerd 3D › Pedidos na Mochila de Nerd.",
+      "À esquerda, os pedidos em aberto e os já enviados.",
+      "Clique no pedido Em montagem para ver as placas, as cores e as quantidades.",
+      "Dá para tirar uma placa do pedido ou mudar a quantidade."
+     ],
+     "dicas": [
+      "O botão Atualizar (ou F5) recarrega os pedidos."
+     ],
+     "fotos": [
+      "mn_pedidos.png"
+     ],
+     "fotos_a_tirar": [
+      "Pedido em montagem com placas"
+     ],
+     "cenas": [
+      "Em Pedidos na Mochila de Nerd ficam os seus pedidos.",
+      "O pedido em montagem junta as placas que você mandou.",
+      "Clique nele para conferir as cores e as quantidades, e tirar o que não quiser."
+     ]
+    },
+    {
+     "id": "enviar-orcamento",
+     "titulo": "Enviar para orçamento",
+     "objetivo": "Mandar o pedido para a equipe orçar.",
+     "passos": [
+      "No pedido em montagem, confira tudo.",
+      "Em Em nome de, escolha a conta do pedido (já vem a sua conta pessoal).",
+      "Clique em Enviar para orçamento.",
+      "O pedido vai para a equipe e aparece também em Meus pedidos, no portal."
+     ],
+     "dicas": [
+      "O campo Em nome de só aparece para quem participa de mais de uma conta."
+     ],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Botão Enviar para orçamento com Em nome de"
+     ],
+     "cenas": [
+      "Pedido conferido? Escolha em nome de qual conta ele vai sair.",
+      "Clique em Enviar para orçamento.",
+      "A equipe recebe e você acompanha aqui ou em Meus pedidos, no portal."
+     ]
+    },
+    {
+     "id": "aprovar-orcamento",
+     "titulo": "Aprovar o orçamento",
+     "objetivo": "Responder o orçamento que a equipe mandou.",
+     "passos": [
+      "Quando o orçamento chega, o pedido mostra Aprovar, Não aprovar e Tenho dúvida.",
+      "Dá para tirar itens antes de aprovar, para aprovar menos.",
+      "Cada resposta pede confirmação.",
+      "Também dá para responder pelo portal, em Meus pedidos."
+     ],
+     "dicas": [],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Orçamento com Aprovar, Não aprovar e Tenho dúvida"
+     ],
+     "cenas": [
+      "Quando o orçamento chega, você responde por aqui mesmo.",
+      "Aprove, não aprove ou mande a sua dúvida.",
+      "Se quiser, tire alguns itens antes de aprovar."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "m6",
+   "titulo": "Quando dá erro",
+   "resumo": "Os erros mais comuns e como resolver.",
+   "aulas": [
+    {
+     "id": "erro-26",
+     "titulo": "Código -26 e Mandar pelo portal",
+     "objetivo": "Imprimir mesmo quando a Bambu barra o envio direto.",
+     "passos": [
+      "Na fila, a linha fica vermelha com Com erro.",
+      "Clique nela: o motivo aparece ao lado.",
+      "Com o código -26, a Bambu barrou o envio direto para fatiadores de fora.",
+      "Clique em Mandar pelo portal: a Fábrica manda a mesma impressão por você."
+     ],
+     "dicas": [
+      "A rede e a impressora estão funcionando; é uma trava da Bambu."
+     ],
+     "fotos": [
+      "mn_fila.png"
+     ],
+     "fotos_a_tirar": [
+      "Linha com erro -26 aberta"
+     ],
+     "cenas": [
+      "Se der erro, a linha fica vermelha. Clique nela e o motivo aparece aqui do lado.",
+      "Com o código menos vinte e seis, a Bambu barrou o envio direto. Clique em Mandar pelo portal, e a Fábrica manda por você."
+     ]
+    },
+    {
+     "id": "mesa-com-peca",
+     "titulo": "Mesa com peça",
+     "objetivo": "Liberar a impressora para a próxima impressão.",
+     "passos": [
+      "Quando uma impressão termina, a impressora fica Mesa com peça.",
+      "Tire a peça e limpe a mesa.",
+      "Clique em Mesa limpa, mandar. A próxima segue."
+     ],
+     "dicas": [
+      "A fila nunca manda sozinha com a mesa ocupada."
+     ],
+     "fotos": [],
+     "fotos_a_tirar": [
+      "Janela Mesa com peça"
+     ],
+     "cenas": [
+      "Terminou a impressão? A impressora fica com o aviso Mesa com peça.",
+      "Tire a peça, limpe a mesa e clique em Mesa limpa, mandar.",
+      "Assim a próxima impressão nunca cai em cima da anterior."
+     ]
+    },
+    {
+     "id": "mandar-o-erro",
+     "titulo": "Mandar o erro para o portal",
+     "objetivo": "Pedir ajuda à equipe com o registro do Studio.",
+     "passos": [
+      "Quando um envio dá erro, a janela oferece Mandar o erro para o portal.",
+      "Clique e confirme: o Studio manda a mensagem e o registro.",
+      "Em Versão e ajuda, Copiar dados para o suporte copia a versão e o sistema para colar na conversa."
+     ],
+     "dicas": [],
+     "fotos": [
+      "mn_versao.png"
+     ],
+     "fotos_a_tirar": [
+      "Janela Mandar o erro para o portal"
+     ],
+     "cenas": [
+      "Deu um erro que você não entendeu? Mande para a gente.",
+      "Na janela do erro, clique em Mandar o erro para o portal.",
+      "E em Versão e ajuda, Copiar dados para o suporte copia tudo que a equipe precisa."
+     ]
+    }
+   ]
+  }
+ ]
+}
