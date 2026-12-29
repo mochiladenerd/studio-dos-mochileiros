@@ -729,6 +729,29 @@ void StudioMochilaPanel::marcar(const std::string& id, const std::string& situac
             if (situacao == "terminou" || situacao == "erro") x.terminou_em = agora_na_tela();
         }
     if (!achou) return;
+    // 1.12.27 (Hugo, 29/12/2026: "Mesmo erro de sempre"): desde o firmware 01.09 da A1 a Bambu recusa o envio direto de
+    // fatiador de fora (-26), na nuvem e na rede local. Com a conta do portal, a fila manda sozinha a mesma placa para a
+    // mesma impressora pela Fila da Farm, sem a janela de erro; só uma vez por placa, para não ficar repetindo.
+    if (situacao == "erro" && erro.find("-26") != std::string::npos) {
+        static std::set<std::string> desviadas;
+        std::string dev;
+        for (const auto& x : itens)
+            if (x.id == id) dev = x.impressora_id;
+        NetworkAgent* agente = wxGetApp().getAgent();
+        const bool marca = dev.empty() || dev.rfind("PORT:", 0) == 0 || dev.rfind("ANYC", 0) == 0 || dev.rfind("REDE", 0) == 0;
+        if (!marca && agente && agente->is_user_login(ORCA_CLOUD_PROVIDER) && !desviadas.count(id)) {
+            desviadas.insert(id);
+            BOOST_LOG_TRIVIAL(warning) << "studio: -26 da Bambu, a fila manda pelo portal dev=" << dev;
+            gravar(itens);
+            avisar();
+            mandar_ao_portal({id}, "estas", dev, [id, erro](bool ok, std::string msg) {
+                if (ok) return;
+                const std::string tudo = erro + "\n\nO Studio tentou mandar pelo portal e também não deu: " + msg;
+                StudioMochilaPanel::marcar(id, "erro", tudo);
+            });
+            return;
+        }
+    }
     gravar(itens);
     avisar();
     if (situacao == "erro")   // 1.12.17: com o botão Mandar o erro para o portal
@@ -2207,7 +2230,7 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* d = new wxStaticText(c, wxID_ANY, tx("Ficam nas configurações do processo, na aba Mochila de Nerd 3D. "
                                                    "O Studio avisa quando chegam ajustes novos."));
         d->SetForegroundColour(CINZA);
-        d->Wrap(FromDIP(420));
+        d->Wrap(FromDIP(280));   // 1.12.27: em 420 cortava ("na aba Mochila de")
         s->Add(d, 0, wxBOTTOM, FromDIP(12));
         auto* conferir = new wxButton(c, wxID_ANY, tx("Procurar ajustes novos"));
         conferir->Bind(wxEVT_BUTTON, [](wxCommandEvent&) { wxGetApp().studio_conferir_ajustes_novos(true); });
@@ -2222,7 +2245,9 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
         auto* c = cartao(p);
         auto* s = new wxBoxSizer(wxVERTICAL);
         s->Add(titulo(c, "O QUE MUDOU NESTA VERSÃO"), 0, wxBOTTOM, FromDIP(8));
-        auto* l = new wxStaticText(c, wxID_ANY, tx("• Pedidos na Mochila de Nerd: Em nome de escolhe por qual conta sai o pedido, já com a pessoal (1.12.26)\n"
+        auto* l = new wxStaticText(c, wxID_ANY, tx("• Fila deste computador: quando a Bambu barra o envio direto (código -26), a placa vai sozinha pelo portal para a mesma impressora (1.12.27)\n"
+                                                     "• Textos que cortavam em Versão e ajuda e o \"Imprimindo - 0%\" acertados (1.12.27)\n"
+                                                     "• Pedidos na Mochila de Nerd: Em nome de escolhe por qual conta sai o pedido, já com a pessoal (1.12.26)\n"
                                                      "• Quando a Bambu barra o envio direto (código -26), a fila diz isso e oferece Mandar pelo portal com um toque (1.12.26)\n"
                                                      "• Nova ordem: cada placa marcada tem a sua quantidade de mesas, e a Fila junta as iguais numa linha (1.12.25)\n"
                                                      "• Imprimir numa impressora que veio no arquivo, sem endereço de envio, abre direto o Imprimir como Mochileiro (1.12.25)\n"
@@ -2263,9 +2288,9 @@ wxWindow* StudioMochilaPanel::montar_versao(wxWindow* pai)
             std::string url = wxGetApp().studio_endereco_do_portal();
             return url.empty() ? std::string("https://mochiladenerd.com.br") : url;
         };
-        auto* g = new wxGridSizer(2, FromDIP(8), FromDIP(8));
+        auto* g = new wxGridSizer(1, FromDIP(6), FromDIP(6));   // 1.12.27: em duas colunas o "Abrir o portal" cortava
         auto atalho = [&](const char* rotulo, std::function<void()> f) {
-            auto* bt = new wxButton(c, wxID_ANY, tx(rotulo), wxDefaultPosition, wxSize(-1, FromDIP(40)));
+            auto* bt = new wxButton(c, wxID_ANY, tx(rotulo), wxDefaultPosition, wxSize(-1, FromDIP(34)));
             bt->Bind(wxEVT_BUTTON, [f](wxCommandEvent&) { f(); });
             g->Add(bt, 1, wxEXPAND);
         };
@@ -3209,7 +3234,7 @@ void StudioMochilaPanel::atualizar_linhas()
             const bool marca = marca_da_chave(it.impressora_id, mc);
             pct = obj ? obj->mc_print_percent : marca ? int(mc.progresso) : 0;
             const bool pausada = (obj && obj->is_in_printing_pause()) || (marca && mc.situacao == "pausada");
-            sit = pausada ? "Pausada - " + std::to_string(pct) + "%" : "Imprimindo - " + std::to_string(pct) + "%";
+            sit = std::string(pausada ? "Pausada" : "Imprimindo") + (pct > 0 ? " - " + std::to_string(pct) + "%" : "");
             cor = VERDE;
         } else if (it.situacao == "erro") { sit = "Com erro"; cor = VERMELHO; }
         else if (it.situacao == "enviada") { sit = it.impressora_id.rfind("PORT:", 0) == 0 ? "Na Fila da Farm" : "Mandada"; cor = AZUL; }
@@ -3466,7 +3491,7 @@ void StudioMochilaPanel::mostrar_detalhes()
         if (it.lote_portal > 0) vivo += "\n\nOrdem " + std::to_string(it.lote_portal) + " na Fila da Farm.";
     } else if ((it.situacao == "imprimindo" || it.situacao == "mandando") && obj) {
         const int pct = std::max(0, std::min(100, obj->mc_print_percent));
-        sit = it.situacao == "mandando" ? "Mandando..." : (obj->is_in_printing_pause() ? "Pausada - " : "Imprimindo - ") + std::to_string(pct) + "%";
+        sit = it.situacao == "mandando" ? "Mandando..." : std::string(obj->is_in_printing_pause() ? "Pausada" : "Imprimindo") + (pct > 0 ? " - " + std::to_string(pct) + "%" : "");
         m_det_situacao->SetForegroundColour(VERDE);
         m_det_barra->SetValue(pct);
         m_det_barra->Show();
@@ -3487,7 +3512,7 @@ void StudioMochilaPanel::mostrar_detalhes()
         m_det_situacao->SetForegroundColour(VERDE);
         if (marca_da_chave(it.impressora_id, mc)) {
             const int pct = std::max(0, std::min(100, int(mc.progresso)));
-            sit = (mc.situacao == "pausada" ? "Pausada - " : "Imprimindo - ") + std::to_string(pct) + "%";
+            sit = std::string(mc.situacao == "pausada" ? "Pausada" : "Imprimindo") + (pct > 0 ? " - " + std::to_string(pct) + "%" : "");
             m_det_barra->SetValue(pct);
             m_det_barra->Show();
             if (mc.camadas > 0) vivo += "Camada " + std::to_string(mc.camada) + " de " + std::to_string(mc.camadas) + "\n";
