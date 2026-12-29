@@ -108,8 +108,14 @@ public:
         int tarefa_portal = 0;             // a mesa desta cópia na Farm
         std::string farm_estado, farm_msg; // a situação da mesa na Farm (espera, imprimindo...) e o recado dela
         int farm_pct = 0;
+        // 1.12.27: impressão que terminou nesta fila espera o "✓ Está ok" (mesa limpa) para virar Concluída
+        bool confirmada = true;
+        std::string nome_placa;   // 1.12.27: o nome que a placa tem no Studio (vazio = placa sem nome)
     };
 
+    // 1.12.27 (Hugo): o nome que vai para a impressora e para o portal: projeto - nome da placa, ou projeto_plate_N
+    static std::string nome_do_envio(const std::string& projeto, const std::string& nome_placa, int placa);
+    static std::string nome_do_envio(const Item& it) { return nome_do_envio(it.nome, it.nome_placa, it.placa); }
     static std::vector<Item> ler();
     static void gravar(const std::vector<Item>& itens);
     static std::string pasta();

@@ -326,6 +326,13 @@ void StudioImprimirDialog::abrir(Plater* plater, bool todas)
     dlg.ShowModal();
 }
 
+// 1.12.27 (Hugo, 29/12/2026): o nome do envio é o do projeto mais o nome da placa; placa sem nome fica projeto_plate_N
+static std::string nome_da_placa_do_envio(Plater* plater, const std::string& projeto, int idx)
+{
+    PartPlate* pl = plater ? plater->get_partplate_list().get_plate(idx) : nullptr;
+    return StudioMochilaPanel::nome_do_envio(projeto, pl ? pl->get_plate_name() : std::string(), idx + 1);
+}
+
 StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     : DPIDialog(static_cast<wxWindow*>(wxGetApp().mainframe), wxID_ANY, tx("Imprimir como Mochileiro"), wxDefaultPosition,
                 wxDefaultSize, wxCAPTION | wxCLOSE_BOX)
@@ -369,7 +376,7 @@ StudioImprimirDialog::StudioImprimirDialog(Plater* plater, bool todas)
     auto* topo = new wxBoxSizer(wxHORIZONTAL);
     topo->Add(new wxStaticBitmap(m_rolo, wxID_ANY, miniatura(placa, FromDIP(170))), 0, wxRIGHT, FromDIP(22));
     auto* dir = new wxBoxSizer(wxVERTICAL);
-    m_nome = new wxStaticText(m_rolo, wxID_ANY, tx(m_projeto + "_plate_" + std::to_string(m_placa)));
+    m_nome = new wxStaticText(m_rolo, wxID_ANY, tx(nome_da_placa_do_envio(plater, m_projeto, m_placa - 1)));
     m_nome->SetFont(Label::Head_16);
     dir->Add(m_nome, 0, wxBOTTOM, FromDIP(8));
     std::string tempo;
@@ -948,7 +955,7 @@ void StudioImprimirDialog::trocar_placas(bool todas)
     if (m_bt_todas) m_bt_todas->SetStyle(m_todas ? ButtonStyle::Confirm : ButtonStyle::Regular, ButtonType::Choice);
     if (m_placas) m_placas->Show(m_todas);
     m_nome->SetLabel(tx(m_todas ? m_projeto + " - " + std::to_string(m_placas_idx.size()) + " placas"
-                                : m_projeto + "_plate_" + std::to_string(m_placa)));
+                                : nome_da_placa_do_envio(m_plater, m_projeto, m_placa - 1)));
     if (m_todas) {
         int t = 0;
         double g = 0;
@@ -982,7 +989,7 @@ void StudioImprimirDialog::confirmar()
         m_mesa_limpa_de != m_imps_portal[i].chave) {
         const Imp imp = m_imps_portal[i];
         const int r = perguntar_mesa_limpa(this, imp.nome.substr(0, imp.nome.find(" - ")), imp.ultima, imp.terminou,
-                                           m_projeto + (m_todas ? "" : " - placa " + std::to_string(m_placa)), true);
+                                           (m_todas ? m_projeto : nome_da_placa_do_envio(m_plater, m_projeto, m_placa - 1)), true);
         if (r != 1) return;
         m_enviando = true;
         m_ok->SetLabel(tx("Limpando a mesa..."));
@@ -1579,7 +1586,7 @@ void StudioImprimirDialog::confirmar_mochila()
                     cores_da_placa.push_back(cores[k]);
         }
         prog->tamanho(lista->size(), (size_t) fs::file_size(fs::path(destino), ec));
-        lista->push_back({destino, m_projeto + (placas.size() > 1 ? " - placa " + std::to_string(idx + 1) : ""), idx + 1, t, g,
+        lista->push_back({destino, nome_da_placa_do_envio(m_plater, m_projeto, idx), idx + 1, t, g,
                           cores_da_placa});
     }
     // 1.12.20: a janela Imprimir como Mochileiro fecha e o envio segue na janela de progresso (o Studio fica livre)

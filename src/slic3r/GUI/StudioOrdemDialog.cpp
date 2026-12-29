@@ -46,6 +46,7 @@
 #include "libslic3r/PresetBundle.hpp"
 #include "libslic3r_version.h"
 #include "slic3r/Utils/Http.hpp"
+#include "StudioMochilaPanel.hpp"
 #include "slic3r/Utils/NetworkAgent.hpp"
 #include "slic3r/Utils/ICloudServiceAgent.hpp"
 
@@ -831,7 +832,17 @@ void StudioOrdemDialog::enviar()
     m_enviando = true;
     atualizar();
     m_enviar->SetLabel(tx("Mandando..."));
-    const std::string arquivo = (m_nome_projeto.empty() ? std::string("placa") : m_nome_projeto) + ".3mf";
+    // 1.12.27 (Hugo): o arquivo leva o nome da placa (projeto - placa, ou projeto_plate_N)
+    std::string nome_arq = m_nome_projeto.empty() ? std::string("placa") : m_nome_projeto;
+    {
+        auto& pl_lista = m_plater->get_partplate_list();
+        const int idx = pl_lista.get_curr_plate_index();
+        PartPlate* pl = pl_lista.get_plate(idx);
+        nome_arq = StudioMochilaPanel::nome_do_envio(nome_arq, pl ? pl->get_plate_name() : std::string(), idx + 1);
+        for (char& c : nome_arq)
+            if (c == '/' || c == '\\' || c == ':') c = '-';
+    }
+    const std::string arquivo = nome_arq + ".3mf";
     wxWeakRef<StudioOrdemDialog> eu(this);
     wxGetApp().studio_mandar_ordem(dados._3mf_path.string(), arquivo, campos, [eu](bool ok, std::string msg) {
         if (!eu) {
